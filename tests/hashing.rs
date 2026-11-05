@@ -1,4 +1,5 @@
 mod common;
+mod compatibility;
 
 use common::{IsoFile, write_bytes, write_iso, write_mode2_2448_iso};
 use game_anatomy::{GameInfo, game_info, generate_hash};
