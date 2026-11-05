@@ -2,6 +2,7 @@
 //! `tests/reference/compare.py` enables live comparisons; normal tests use the
 //! same literal known hashes without needing a network connection or C compiler.
 
+mod playlists;
 mod ps1;
 mod ps2;
 mod psp;
@@ -97,8 +98,19 @@ fn check_cases(cases: Vec<Case>) {
 fn check_image(case: &Case, layout: &str, image: &Path, reference: Option<&std::ffi::OsStr>) {
     let context = format!("{} / {layout}", case.name);
     if let Some(reference) = reference {
+        // Upstream's explicit PSP hasher bypasses playlist resolution; its
+        // auto-detection iterator resolves M3U before selecting the PSP hasher.
+        let console_id = if case.console_id == 41
+            && image
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("m3u"))
+        {
+            0
+        } else {
+            case.console_id
+        };
         let result = Command::new(reference)
-            .arg(case.console_id.to_string())
+            .arg(console_id.to_string())
             .arg(image)
             .output()
             .expect("run pinned rcheevos reference driver");

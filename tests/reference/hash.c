@@ -15,14 +15,17 @@ int main(int argc, char** argv)
     char hash[33];
     rc_hash_iterator_t iterator;
     int result;
+    uint32_t console_id;
 
     if (argc != 3) {
-        fprintf(stderr, "usage: %s <console-id: 12|21|41> <image>\n", argv[0]);
+        fprintf(stderr, "usage: %s <console-id: 0=auto|12|21|41> <image>\n", argv[0]);
         return 2;
     }
     rc_hash_initialize_iterator(&iterator, argv[2], NULL, 0);
     iterator.callbacks.error_message = report_error;
-    result = rc_hash_generate(hash, (uint32_t)strtoul(argv[1], NULL, 10), &iterator);
+    console_id = (uint32_t)strtoul(argv[1], NULL, 10);
+    result = console_id ? rc_hash_generate(hash, console_id, &iterator)
+                        : rc_hash_iterate(hash, &iterator);
     rc_hash_destroy_iterator(&iterator);
     if (!result)
         return 1;

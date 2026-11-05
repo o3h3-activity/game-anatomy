@@ -1,6 +1,11 @@
+use std::borrow::Cow;
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::{self, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+#[cfg(unix)]
+use std::os::unix::ffi::OsStrExt;
 
 use disc_image::DiscImage;
 use iso9660::{DirEntry, ISO_SECTOR, SectorSource, read_root};
@@ -60,6 +65,8 @@ pub(crate) fn game_info(input: &Path) -> Result<GameInfo, HashError> {
 }
 
 fn inspect(input: &Path, include_serial: bool) -> Result<GameInfo, HashError> {
+    let input = resolve_playlists(input)?;
+    let input = input.as_ref();
     if probe_pbp(input)? {
         let identity_md5 = hash_pbp(input)?;
         let serial = include_serial.then(|| serial::pbp_serial(input)).flatten();
@@ -88,6 +95,79 @@ fn inspect(input: &Path, include_serial: bool) -> Result<GameInfo, HashError> {
         }
     };
     Ok(platform.info(identity_md5, serial))
+}
+
+fn resolve_playlists(input: &Path) -> Result<Cow<'_, Path>, HashError> {
+    let mut input = Cow::Borrowed(input);
+    let mut visited = None;
+    while input
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("m3u"))
+    {
+        let canonical = input.canonicalize().map_err(|error| {
+            HashError::new(format!("cannot open playlist {}: {error}", input.display()))
+        })?;
+        if !visited.get_or_insert_with(HashSet::new).insert(canonical) {
+            return Err(HashError::new(format!(
+                "playlist cycle at {}",
+                input.display()
+            )));
+        }
+        input = Cow::Owned(first_playlist_disc(&input)?);
+    }
+    Ok(input)
+}
+
+fn first_playlist_disc(input: &Path) -> Result<PathBuf, HashError> {
+    let mut file = File::open(input).map_err(|error| {
+        HashError::new(format!("cannot open playlist {}: {error}", input.display()))
+    })?;
+    // Match rcheevos' 1023-byte scan window and C-string termination.
+    let mut buffer = [0; 1023];
+    let count = file.read(&mut buffer).map_err(|error| {
+        HashError::new(format!("cannot read playlist {}: {error}", input.display()))
+    })?;
+    let contents = buffer[..count].split(|&byte| byte == 0).next().unwrap();
+    for line in contents.split(|&byte| byte == b'\n') {
+        if matches!(line.first(), Some(b'#' | b'\r')) {
+            continue;
+        }
+        // Only trailing C whitespace is removed; leading spaces and quotes
+        // belong to the filename, as in upstream's playlist reader.
+        let end = line
+            .iter()
+            .rposition(|&byte| !matches!(byte, b' ' | b'\t'..=b'\r'))
+            .map_or(0, |index| index + 1);
+        let name = &line[..end];
+        if name.is_empty() {
+            continue;
+        }
+        let disc = playlist_filename(name)?;
+        let absolute = matches!(name.first(), Some(b'/' | b'\\'))
+            || name.get(1..3) == Some(b":\\")
+            || name.windows(2).any(|pair| pair == b":/");
+        return Ok(if absolute {
+            disc.to_path_buf()
+        } else {
+            input.parent().unwrap_or_else(|| Path::new("")).join(disc)
+        });
+    }
+    Err(HashError::new(format!(
+        "playlist {} has no disc entry in its first 1023 bytes",
+        input.display()
+    )))
+}
+
+#[cfg(unix)]
+fn playlist_filename(bytes: &[u8]) -> Result<&Path, HashError> {
+    Ok(Path::new(std::ffi::OsStr::from_bytes(bytes)))
+}
+
+#[cfg(not(unix))]
+fn playlist_filename(bytes: &[u8]) -> Result<&Path, HashError> {
+    std::str::from_utf8(bytes)
+        .map(Path::new)
+        .map_err(|_| HashError::new("playlist disc filename is not valid UTF-8 on this platform"))
 }
 
 fn probe_pbp(path: &Path) -> Result<bool, HashError> {

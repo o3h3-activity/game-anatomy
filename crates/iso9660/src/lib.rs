@@ -483,12 +483,7 @@ impl<'a, S: SectorSource> TargetedIso<'a, S> {
     /// # Errors
     ///
     /// As [`DirEntry::stream`].
-    pub fn stream_entry<F>(
-        &mut self,
-        entry: &DirEntry,
-        size: u64,
-        feed: F,
-    ) -> io::Result<u64>
+    pub fn stream_entry<F>(&mut self, entry: &DirEntry, size: u64, feed: F) -> io::Result<u64>
     where
         F: FnMut(&[u8]),
     {

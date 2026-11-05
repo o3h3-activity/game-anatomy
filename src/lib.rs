@@ -13,7 +13,8 @@
 //!
 //! Successful output is only the lowercase MD5 followed by a newline. Errors
 //! go to stderr with a nonzero exit status and no hash on stdout.
-//! Supply an ISO, BIN, MDF, CUE sheet, or PSP PBP; for MDS/MDF pairs, use the MDF.
+//! Supply an ISO, BIN, MDF, CUE sheet, PSP PBP, or M3U playlist; for MDS/MDF pairs,
+//! use the MDF. Playlists select the first referenced disc, not the playlist text.
 //!
 //! # Python bindings
 //!
@@ -95,6 +96,7 @@ pub struct GameInfo {
 /// Console serials come from the resolved boot executable; PSP serials come
 /// from `DISC_ID` in PARAM.SFO (inside the ISO or PBP). Missing or malformed
 /// serial metadata yields `None` without preventing identity hashing.
+/// M3U inputs return metadata from the first referenced disc.
 ///
 /// # Errors
 ///
@@ -109,11 +111,14 @@ pub fn game_info(input: &Path) -> Result<GameInfo, HashError> {
 /// Reads only filesystem metadata and content selected by the platform's hash
 /// algorithm. Does not scan physical sectors, build reports, extract serials,
 /// calculate full-image integrity hashes, or access the network.
+/// M3U playlists resolve their first disc before detection and hashing, relative
+/// to the playlist's directory. Matches upstream's 1023-byte scan window,
+/// comment skipping, and trailing-whitespace trimming. Later entries are ignored.
 ///
 /// # Errors
 ///
 /// Returns an error for unreadable or unsupported media, ambiguous detection,
-/// or missing/truncated selected content.
+/// empty/cyclic playlists, or missing/truncated selected content.
 ///
 /// ```no_run
 /// use game_anatomy::generate_hash;
