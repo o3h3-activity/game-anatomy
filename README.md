@@ -50,7 +50,7 @@ lookup is performed; the platform ID is a console ID, not a game ID.
 
 | TODO | Platform (RA ID) | Games with achievements |
 | --- | --- | ---: |
-| [ ] | SNES / Super Famicom (3) | [1,198](https://retroachievements.org/system/3-snes-super-famicom/games) |
+| [x] | SNES / Super Famicom (3) | [1,198](https://retroachievements.org/system/3-snes-super-famicom/games) |
 | [ ] | NES / Famicom (7) | [1,129](https://retroachievements.org/system/7-nes-famicom/games) |
 | [x] | PlayStation 2 (21) | [961](https://retroachievements.org/system/21-playstation-2/games) |
 | [x] | PlayStation (12) | [919](https://retroachievements.org/system/12-playstation/games) |

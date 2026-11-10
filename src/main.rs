@@ -3,7 +3,7 @@ use std::process::ExitCode;
 
 use game_anatomy::{Platform, generate_hash, generate_hash_with_platform};
 
-const USAGE: &str = "Usage: game-anatomy [--platform ps1|ps2|psp] [--] <path>\n\nAuto-detects supported media from contents unless a platform is selected.\nExplicit selection chooses a hasher; it does not enable unsupported ROMs or ZIPs.\nPrints only the RetroAchievements-compatible MD5.";
+const USAGE: &str = "Usage: game-anatomy [--platform ps1|ps2|psp|snes] [--] <path>\n\nAuto-selects supported media from contents or SNES .bs/.fig/.sfc/.smc/.swc hints unless a platform is selected.\nExplicit selection chooses a hasher; it does not enable unsupported formats or ZIPs.\nPrints only the RetroAchievements-compatible MD5.";
 
 fn run() -> Result<(), String> {
     let mut args = std::env::args_os().skip(1);
@@ -20,7 +20,9 @@ fn run() -> Result<(), String> {
             if platform.is_some() {
                 return Err("--platform may only be supplied once".into());
             }
-            let value = args.next().ok_or("--platform requires ps1, ps2, or psp")?;
+            let value = args
+                .next()
+                .ok_or("--platform requires ps1, ps2, psp, or snes")?;
             platform = Some(
                 value
                     .to_str()

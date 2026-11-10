@@ -6,6 +6,7 @@ mod playlists;
 mod ps1;
 mod ps2;
 mod psp;
+mod snes;
 
 use std::path::Path;
 use std::process::Command;

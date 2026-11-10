@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::fs::File;
-use std::io::{self, Read};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 #[cfg(unix)]
@@ -14,6 +14,8 @@ use md5::{Digest, Md5};
 use crate::{GameInfo, HashError, Platform, serial};
 
 const MAX_INPUT_BYTES: u64 = 64 * 1024 * 1024;
+/// Case-insensitive filename extensions rcheevos maps to SNES.
+const SNES_EXTENSIONS: [&str; 5] = ["bs", "fig", "sfc", "smc", "swc"];
 
 /// Adapts a [`DiscImage`] to [`SectorSource`]; the orphan rule forbids a direct
 /// impl here because both the trait and the type are foreign to this crate.
@@ -40,6 +42,7 @@ impl Platform {
             Self::PlayStation => ("ps1", 12),
             Self::PlayStation2 => ("ps2", 21),
             Self::PlayStationPortable => ("psp", 41),
+            Self::SuperNintendo => ("snes", 3),
         };
         GameInfo {
             platform,
@@ -74,6 +77,21 @@ fn inspect(
         return Ok(Platform::PlayStationPortable.info(identity_md5, serial));
     }
 
+    // SNES extension hints (upstream's bs/fig/sfc/smc/swc) also cover aftermarket
+    // ROMs with incomplete headers. Explicit selection never consults these hints.
+    // Without a hint, the header probe runs before optical media parsing.
+    let require_snes_header = platform.is_none()
+        && !input.extension().is_some_and(|extension| {
+            SNES_EXTENSIONS
+                .iter()
+                .any(|hint| extension.eq_ignore_ascii_case(hint))
+        });
+    if matches!(platform, None | Some(Platform::SuperNintendo))
+        && let Some(identity_md5) = hash_snes(input, require_snes_header)?
+    {
+        return Ok(Platform::SuperNintendo.info(identity_md5, None));
+    }
+
     let image = DiscImage::open(input).map_err(|error| HashError::new(error.to_string()))?;
     let mut disc = DiscSectors(image);
     let root = read_root(&mut disc).map_err(HashError::new)?;
@@ -97,6 +115,7 @@ fn inspect(
             };
             (identity_md5, serial)
         }
+        Platform::SuperNintendo => unreachable!("SNES hashing precedes optical media parsing"),
     };
     Ok(platform.info(identity_md5, serial))
 }
@@ -382,6 +401,72 @@ fn stream_psp_entry(
             HashError::new(format!("cannot supply all selected {label} bytes: {error}"))
         })?;
     Ok(())
+}
+
+fn has_snes_header(file: &mut File, start: u64, size: u64) -> Result<bool, HashError> {
+    // Content probe for inputs without a SNES-specific extension or selection.
+    // Slow/FastROM share mapping modes after masking bit 4.
+    const HEADERS: [(u64, &[u8]); 4] = [
+        (0x7fc0, &[0x20, 0x22, 0x23]),
+        (0xffc0, &[0x21, 0x2a]),
+        (0x407fc0, &[0x20, 0x22, 0x23]),
+        (0x40ffc0, &[0x25]),
+    ];
+    for (offset, modes) in HEADERS {
+        if offset + 64 > size {
+            continue;
+        }
+        let mut header = [0; 64];
+        file.seek(SeekFrom::Start(start + offset))
+            .and_then(|_| file.read_exact(&mut header))
+            .map_err(|error| HashError::new(format!("cannot read SNES header: {error}")))?;
+        let complement = u16::from_le_bytes([header[0x1c], header[0x1d]]);
+        let checksum = u16::from_le_bytes([header[0x1e], header[0x1f]]);
+        let reset = u16::from_le_bytes([header[0x3c], header[0x3d]]);
+        if modes.contains(&(header[0x15] & 0xef))
+            && checksum ^ complement == 0xffff
+            && reset >= 0x8000
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn hash_snes(path: &Path, detect: bool) -> Result<Option<String>, HashError> {
+    let mut file = File::open(path).map_err(|error| {
+        HashError::new(format!("cannot open SNES ROM {}: {error}", path.display()))
+    })?;
+    // Upstream buffers at most 64 MiB BEFORE testing for a 512-byte header.
+    let size = file
+        .metadata()
+        .map_err(|error| HashError::new(error.to_string()))?
+        .len()
+        .min(MAX_INPUT_BYTES);
+    let start = if size % 0x2000 == 512 { 512 } else { 0 };
+    let selected = size - start;
+    if detect && !has_snes_header(&mut file, start, selected)? {
+        return Ok(None);
+    }
+    if selected == 0 {
+        return unavailable("SNES ROM has no cartridge payload");
+    }
+    file.seek(SeekFrom::Start(start))
+        .map_err(|error| HashError::new(format!("cannot seek SNES ROM payload: {error}")))?;
+    let mut md5 = Md5::new();
+    let mut remaining = selected;
+    let mut buffer = [0; 64 * 1024];
+    while remaining != 0 {
+        let wanted = remaining.min(buffer.len() as u64) as usize;
+        file.read_exact(&mut buffer[..wanted]).map_err(|error| {
+            HashError::new(format!(
+                "cannot supply all {selected} selected SNES ROM bytes: {error}"
+            ))
+        })?;
+        md5.update(&buffer[..wanted]);
+        remaining -= wanted as u64;
+    }
+    Ok(Some(hex::encode(md5.finalize())))
 }
 
 fn hash_pbp(path: &Path) -> Result<String, HashError> {

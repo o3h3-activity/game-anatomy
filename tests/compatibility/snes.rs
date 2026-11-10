@@ -1,0 +1,274 @@
+use std::fs::OpenOptions;
+use std::path::Path;
+use std::process::Command;
+
+use crate::common::write_bytes;
+use game_anatomy::{GameInfo, Platform, game_info, generate_hash, generate_hash_with_platform};
+
+fn rom(header: usize, mode: u8, size: usize) -> Vec<u8> {
+    let mut bytes = vec![0xa5; size];
+    bytes[..8].copy_from_slice(b"SNESROM!");
+    bytes[size - 8..].copy_from_slice(b"ROM END!");
+    let fields = &mut bytes[header..header + 64];
+    fields.fill(0);
+    fields[..21].copy_from_slice(b"GAME ANATOMY SNES    ");
+    fields[0x15] = mode;
+    fields[0x17] = (size.next_power_of_two() / 1024).ilog2() as u8;
+    fields[0x19] = 1;
+    // Complementary, not a full-ROM integrity checksum: patched ROMs can retain
+    // a stale checksum and must still be identified from their internal header.
+    fields[0x1c..0x1e].copy_from_slice(&0xedcbu16.to_le_bytes());
+    fields[0x1e..0x20].copy_from_slice(&0x1234u16.to_le_bytes());
+    fields[0x3c..0x3e].copy_from_slice(&0x8000u16.to_le_bytes());
+    bytes
+}
+
+fn check_reference(path: &Path, console_id: &str, expected: &str) {
+    if let Some(reference) = std::env::var_os("RCHEEVOS_REFERENCE") {
+        let result = Command::new(reference)
+            .arg(console_id)
+            .arg(path)
+            .output()
+            .expect("run pinned rcheevos SNES reference");
+        assert!(
+            result.status.success(),
+            "reference failed: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(
+            String::from_utf8(result.stdout).unwrap().trim(),
+            expected,
+            "pinned reference vs known SNES hash"
+        );
+    }
+}
+
+#[test]
+fn snes_known_hashes_cover_mapping_modes_and_copier_headers() {
+    let cases = [
+        (
+            "LoROM",
+            0x7fc0,
+            0x20,
+            64 * 1024,
+            "2559d891767ca2c18cb93774b31060df",
+        ),
+        (
+            "FastROM",
+            0x7fc0,
+            0x30,
+            64 * 1024,
+            "d2a3cbc5c1347caa7fc1a5c2fb504a9f",
+        ),
+        (
+            "HiROM",
+            0xffc0,
+            0x21,
+            128 * 1024,
+            "764b5febbf6f2c020f3bc7bcb5ef0106",
+        ),
+        (
+            "ExLoROM",
+            0x407fc0,
+            0x32,
+            5 * 1024 * 1024,
+            "be51afb5f8d53321e396a7b6813d7475",
+        ),
+        (
+            "ExHiROM",
+            0x40ffc0,
+            0x35,
+            6 * 1024 * 1024,
+            "ab9aa52defe22e5524ca138ba95da58e",
+        ),
+        (
+            "SPC7110",
+            0xffc0,
+            0x3a,
+            3 * 1024 * 1024,
+            "7e4f7f1775f7be3e4871b7ecb5280ab6",
+        ),
+        (
+            "SA-1",
+            0x7fc0,
+            0x23,
+            64 * 1024,
+            "80ff914036d4c13d87301bfd57040d1a",
+        ),
+        (
+            "HiROM FastROM",
+            0xffc0,
+            0x31,
+            128 * 1024,
+            "d3ff2508c9079d9732e8f64191562a4e",
+        ),
+        (
+            "ExHiROM SlowROM",
+            0x40ffc0,
+            0x25,
+            5 * 1024 * 1024,
+            "88791397cbcb69bf5578944beee3dc85",
+        ),
+    ];
+    for (name, header, mode, size, expected) in cases {
+        let bytes = rom(header, mode, size);
+        let raw = write_bytes("bin", &bytes);
+        let mut copied = vec![0x42; 512];
+        copied.extend_from_slice(&bytes);
+        // The .bin copy exercises content detection behind a copier header.
+        let copied_bin = write_bytes("bin", &copied);
+        let copied = write_bytes("SMC", &copied);
+        for image in [raw.path(), copied.path(), copied_bin.path()] {
+            check_reference(image, "3", expected);
+            assert_eq!(
+                game_info(image).unwrap(),
+                GameInfo {
+                    platform: "snes",
+                    serial: None,
+                    identity_md5: expected.into(),
+                    retroachievements_platform_id: 3,
+                },
+                "{name}: {}",
+                image.display()
+            );
+        }
+        println!("SNES {name}: {expected}");
+    }
+}
+
+#[test]
+fn snes_extension_hints_accept_nonstandard_internal_metadata() {
+    let cases: [(usize, &[u8], &str); 3] = [
+        (0x1c, &[0xff, 0, 0, 0], "0e439a19c685fdb08b02a8e104dcb300"),
+        (0x1c, &[0, 0, 0, 0], "3ea7d5dc1956bdeb7050d4212c4db45e"),
+        (0x15, &[0], "5e12617eaa082179921d5aa626a71ad9"),
+    ];
+    for (field, replacement, expected) in cases {
+        let mut bytes = rom(0x7fc0, 0x20, 64 * 1024);
+        bytes[0x7fc0 + field..0x7fc0 + field + replacement.len()].copy_from_slice(replacement);
+        let mut copied = vec![0x42; 512];
+        copied.extend_from_slice(&bytes);
+        for extension in ["sFc", "SmC", "Bs", "fIg", "swC"] {
+            let raw = write_bytes(extension, &bytes);
+            let copied = write_bytes(extension, &copied);
+            for image in [raw.path(), copied.path()] {
+                check_reference(image, "0", expected);
+                assert_eq!(generate_hash(image).unwrap(), expected, "{extension}");
+            }
+        }
+    }
+}
+
+#[test]
+fn snes_extension_hints_follow_the_resolved_playlist_entry() {
+    let image = write_bytes("SFC", &[0; 64 * 1024]);
+    let playlist = write_bytes(
+        "M3U",
+        format!("{}\n", image.path().file_name().unwrap().to_str().unwrap()).as_bytes(),
+    );
+    let expected = "fcd6bcb56c1689fcef28b57c22475bad";
+    check_reference(playlist.path(), "0", expected);
+    assert_eq!(
+        game_info(playlist.path()).unwrap(),
+        GameInfo {
+            platform: "snes",
+            serial: None,
+            identity_md5: expected.into(),
+            retroachievements_platform_id: 3,
+        }
+    );
+}
+
+#[test]
+fn snes_extension_hints_do_not_override_explicit_platform_selection() {
+    let image = write_bytes("sfc", &[0; 64 * 1024]);
+    assert_eq!(
+        generate_hash(image.path()).unwrap(),
+        "fcd6bcb56c1689fcef28b57c22475bad"
+    );
+    for platform in [
+        Platform::PlayStation,
+        Platform::PlayStation2,
+        Platform::PlayStationPortable,
+    ] {
+        assert!(generate_hash_with_platform(image.path(), platform).is_err());
+    }
+}
+
+/// Asserts automatic selection fails without the SNES reader accepting or erroring.
+fn assert_not_snes(path: &Path, context: &str) {
+    let error = generate_hash(path).expect_err(context).to_string();
+    assert!(!error.contains("SNES"), "{context}: {error}");
+}
+
+#[test]
+fn snes_ambiguous_extensions_require_internal_header_evidence() {
+    let original = rom(0x7fc0, 0x20, 64 * 1024);
+    for (field, value) in [(0x15, 0x21), (0x1c, 0), (0x3d, 0x7f)] {
+        let mut bytes = original.clone();
+        bytes[0x7fc0 + field] = value;
+        let image = write_bytes("bin", &bytes);
+        assert_not_snes(image.path(), &format!("invalid field {field:#x}"));
+    }
+    let unknown = write_bytes("rom", &[0; 64 * 1024]);
+    assert_not_snes(unknown.path(), "signatureless .rom");
+    // A header cut off by end-of-file must be skipped, not read past EOF.
+    let truncated = write_bytes("bin", &original[..0x7fff]);
+    assert_not_snes(truncated.path(), "truncated header");
+}
+
+#[test]
+fn snes_explicit_selection_handles_signatureless_roms_and_exact_header_boundary() {
+    let mut bytes = vec![0x42; 512];
+    bytes.extend_from_slice(&[0x61; 8192]);
+    for (suffix, expected) in [
+        (None, "221994040b14294bdf7fbc128e66633c"),
+        (Some(0x61), "eefaceafecbc9044ca357ad35d16bcd5"),
+    ] {
+        if let Some(suffix) = suffix {
+            bytes.push(suffix);
+        }
+        let image = write_bytes("rom", &bytes);
+        assert!(generate_hash(image.path()).is_err());
+        check_reference(image.path(), "3", expected);
+        assert_eq!(
+            generate_hash_with_platform(image.path(), "snes".parse().unwrap()).unwrap(),
+            expected
+        );
+    }
+}
+
+#[test]
+fn snes_caps_input_before_deciding_whether_to_skip_a_copier_header() {
+    let image = write_bytes("sfc", &[0x42; 512]);
+    let limit = 64 * 1024 * 1024;
+    OpenOptions::new()
+        .write(true)
+        .open(image.path())
+        .unwrap()
+        .set_len(limit + 512)
+        .unwrap();
+    image.overwrite(limit, &[0x69; 512]);
+    let expected = "acec3ff6b03e974748ba9f549521be68";
+    check_reference(image.path(), "3", expected);
+    assert_eq!(
+        generate_hash_with_platform(image.path(), "snes".parse().unwrap()).unwrap(),
+        expected
+    );
+}
+
+#[test]
+fn snes_rejects_missing_rom_payload_and_does_not_override_pbp_media() {
+    let platform = "snes".parse().unwrap();
+    for bytes in [b"".as_slice(), &[0x42; 512], b"\0PBPnot a SNES cartridge"] {
+        let image = write_bytes("sfc", bytes);
+        assert!(generate_hash_with_platform(image.path(), platform).is_err());
+    }
+    // In automatic mode, PBP magic outranks the SNES extension hint.
+    let mut bytes = vec![b'B'; 1024];
+    bytes[..4].copy_from_slice(b"\0PBP");
+    let pbp = write_bytes("sfc", &bytes);
+    let info = game_info(pbp.path()).unwrap();
+    assert_eq!(info.platform, "psp");
+    assert_eq!(info.identity_md5, "67c125036bf47ede8ce642c05f304fb0");
+}

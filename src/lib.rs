@@ -1,11 +1,12 @@
 //! Offline RetroAchievements-compatible game hashes with automatic or explicit platform selection.
 //!
-//! Supports PlayStation, PlayStation 2, and PlayStation Portable media. The
-//! returned MD5 identifies selected game content, not the complete image file.
+//! Supports PlayStation, PlayStation 2, PSP, and Super Nintendo / Super Famicom.
+//! The returned MD5 identifies platform-selected content; SNES uses raw ROM data
+//! with an optional copier header removed.
 //! Streaming MD5 uses RustCrypto's `md-5` crate; lowercase encoding uses `hex`.
 //! MD5 is required for compatibility, not cryptographic integrity.
 //!
-//! The CLI accepts one file path and an optional `--platform ps1|ps2|psp`:
+//! The CLI accepts one file path and an optional `--platform ps1|ps2|psp|snes`:
 //!
 //! ```text
 //! cargo run --quiet -- "games/Tokyo Xtreme Racer 3.ISO"
@@ -13,8 +14,9 @@
 //!
 //! Successful output is only the lowercase MD5 followed by a newline. Errors
 //! go to stderr with a nonzero exit status and no hash on stdout.
-//! Supply an ISO, BIN, MDF, CUE sheet, PSP PBP, or M3U playlist; for MDS/MDF pairs,
-//! use the MDF. Playlists select the first referenced disc, not the playlist text.
+//! Supply an ISO, BIN, MDF, CUE sheet, PSP PBP, raw SNES ROM, or M3U playlist;
+//! for MDS/MDF pairs, use the MDF. Playlists select the first referenced game,
+//! not the playlist text.
 //!
 //! # Python bindings
 //!
@@ -36,12 +38,12 @@
 //!
 //! The binding releases the GIL while hashing and returns a dictionary:
 //!
-//! - `platform`: detected or explicitly selected slug (`ps1`, `ps2`, or `psp`).
-//! - `serial`: raw boot filename or PSP `DISC_ID` text; `None` if unavailable.
+//! - `platform`: detected or explicitly selected slug (`ps1`, `ps2`, `psp`, or `snes`).
+//! - `serial`: raw boot filename or PSP `DISC_ID` text; `None` for SNES or if unavailable.
 //!   Case, punctuation, and text whitespace are preserved; no normalization or
 //!   serial-format validation is performed.
 //! - `identity_md5`: lowercase, 32-character RetroAchievements-compatible MD5.
-//! - `retroachievements_platform_id`: console ID (PS1 = 12, PS2 = 21, PSP = 41),
+//! - `retroachievements_platform_id`: console ID (PS1 = 12, PS2 = 21, PSP = 41, SNES = 3),
 //!   as defined in [rcheevos](https://github.com/RetroAchievements/rcheevos/blob/master/include/rc_consoles.h).
 //!
 //! Hashing failures raise `RuntimeError`. The Rust [`generate_hash`] API and
@@ -49,13 +51,19 @@
 //!
 //! # Platform selection
 //!
-//! [`generate_hash`] and [`game_info`] auto-detect from contents, never from an
-//! ambiguous `.bin`, `.rom`, or `.zip` extension. Use [`generate_hash_with_platform`]
-//! or [`game_info_with_platform`] when the platform is known but identifying
-//! evidence is absent or ambiguous. Explicit selection chooses the hasher without
-//! auto-detection or fallback; it still requires that hasher's media and content.
-//! Only the three implemented platforms are selectable. Generic ROM hashing and
-//! ZIP extraction are not supported.
+//! [`generate_hash`] and [`game_info`] use media contents or SNES-specific filename
+//! hints. Case-insensitive `.bs`, `.fig`, `.sfc`, `.smc`, and `.swc` select SNES
+//! hashing without validating internal cartridge metadata. In automatic mode,
+//! recognized PBP magic still selects PSP.
+//! Ambiguous `.bin`, `.rom`, and `.zip` extensions never select a console.
+//! SNES content detection checks internal LoROM, HiROM, ExLoROM, or ExHiROM headers.
+//! Use [`generate_hash_with_platform`] or [`game_info_with_platform`] when the
+//! platform is known but identifying evidence and filename hints are absent.
+//! Explicit selection overrides filename hints without auto-detection or fallback;
+//! it still requires that hasher's media and content. Only the four implemented
+//! platforms are selectable. Generic ROM hashing and ZIP extraction are unsupported.
+//! The SNES hasher caps input at 64 MiB, then skips a 512-byte copier header if
+//! the selected size modulo 8192 is 512. It performs no deinterleaving or byte swapping.
 
 mod hash;
 mod serial;
@@ -93,7 +101,7 @@ impl From<String> for HashError {
 
 /// An implemented platform-specific hash algorithm.
 ///
-/// String selectors use the exact slugs `ps1`, `ps2`, and `psp`. Unknown or
+/// String selectors use the exact slugs `ps1`, `ps2`, `psp`, and `snes`. Unknown or
 /// unimplemented platforms are rejected rather than treated as generic MD5.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Platform {
@@ -103,6 +111,8 @@ pub enum Platform {
     PlayStation2,
     /// PlayStation Portable (RetroAchievements console ID 41).
     PlayStationPortable,
+    /// Super Nintendo / Super Famicom (RetroAchievements console ID 3).
+    SuperNintendo,
 }
 
 impl std::str::FromStr for Platform {
@@ -113,8 +123,9 @@ impl std::str::FromStr for Platform {
             "ps1" => Ok(Self::PlayStation),
             "ps2" => Ok(Self::PlayStation2),
             "psp" => Ok(Self::PlayStationPortable),
+            "snes" => Ok(Self::SuperNintendo),
             _ => Err(HashError::new(format!(
-                "unsupported platform {value:?}; supported platforms: ps1, ps2, psp"
+                "unsupported platform {value:?}; supported platforms: ps1, ps2, psp, snes"
             ))),
         }
     }
@@ -123,22 +134,23 @@ impl std::str::FromStr for Platform {
 /// Game metadata and its RetroAchievements-compatible identity hash.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameInfo {
-    /// Platform slug: `ps1`, `ps2`, or `psp`.
+    /// Platform slug: `ps1`, `ps2`, `psp`, or `snes`.
     pub platform: &'static str,
     /// Raw boot filename or PSP `DISC_ID` text, without normalization.
+    /// Always `None` for SNES cartridge ROMs.
     pub serial: Option<String>,
     /// Lowercase, 32-character MD5 of the platform-selected identity content.
     pub identity_md5: String,
-    /// RetroAchievements console ID: PS1 = 12, PS2 = 21, PSP = 41.
+    /// RetroAchievements console ID: PS1 = 12, PS2 = 21, PSP = 41, SNES = 3.
     pub retroachievements_platform_id: u32,
 }
 
 /// Hash game content and return its detected platform and optional serial.
 ///
-/// Console serials come from the resolved boot executable; PSP serials come
+/// PlayStation serials come from the resolved boot executable; PSP serials come
 /// from `DISC_ID` in PARAM.SFO (inside the ISO or PBP). Missing or malformed
 /// serial metadata yields `None` without preventing identity hashing.
-/// M3U inputs return metadata from the first referenced disc.
+/// SNES serials are `None`. M3U inputs return metadata from the first game.
 ///
 /// # Errors
 ///
@@ -149,10 +161,13 @@ pub fn game_info(input: &Path) -> Result<GameInfo, HashError> {
 
 /// Compute a lowercase, 32-character RetroAchievements-compatible MD5.
 ///
-/// Automatically detects PlayStation, PlayStation 2, or PSP from media contents.
-/// Reads only filesystem metadata and content selected by the platform's hash
-/// algorithm. Does not scan physical sectors, build reports, extract serials,
-/// calculate full-image integrity hashes, or access the network.
+/// Automatically selects PlayStation, PlayStation 2, PSP, or SNES. Case-insensitive
+/// `.bs`/`.fig`/`.sfc`/`.smc`/`.swc` filename hints select SNES; other inputs use
+/// content detection, probing SNES headers before optical media.
+/// Reads filesystem metadata and platform-selected content for optical media,
+/// or raw cartridge data for SNES (up to 64 MiB, excluding a detected copier header).
+/// Does not scan physical sectors, build reports, extract serials, calculate
+/// unrelated full-image integrity hashes, or access the network.
 /// M3U playlists resolve their first disc before detection and hashing, relative
 /// to the playlist's directory. Matches upstream's 1023-byte scan window,
 /// comment skipping, and trailing-whitespace trimming. Later entries are ignored.
@@ -180,7 +195,7 @@ pub fn generate_hash(input: &Path) -> Result<String, HashError> {
 /// The platform is caller-supplied, not detected or verified as a console identity.
 /// Selection bypasses detection, including ambiguous evidence, but does not bypass
 /// media parsing or selected-content requirements. Never falls back to another
-/// platform or whole-file MD5.
+/// platform or a generic file hash.
 ///
 /// # Errors
 ///

@@ -18,7 +18,7 @@ int main(int argc, char** argv)
     uint32_t console_id;
 
     if (argc != 3) {
-        fprintf(stderr, "usage: %s <console-id: 0=auto|12|21|41> <image>\n", argv[0]);
+        fprintf(stderr, "usage: %s <console-id: 0=auto|3|12|21|41> <image>\n", argv[0]);
         return 2;
     }
     rc_hash_initialize_iterator(&iterator, argv[2], NULL, 0);
