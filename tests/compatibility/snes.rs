@@ -1,7 +1,7 @@
 use std::fs::OpenOptions;
 use std::path::Path;
-use std::process::Command;
 
+use super::check_reference;
 use crate::common::write_bytes;
 use game_anatomy::{GameInfo, Platform, game_info, generate_hash, generate_hash_with_platform};
 
@@ -21,26 +21,6 @@ fn rom(header: usize, mode: u8, size: usize) -> Vec<u8> {
     fields[0x1e..0x20].copy_from_slice(&0x1234u16.to_le_bytes());
     fields[0x3c..0x3e].copy_from_slice(&0x8000u16.to_le_bytes());
     bytes
-}
-
-fn check_reference(path: &Path, console_id: &str, expected: &str) {
-    if let Some(reference) = std::env::var_os("RCHEEVOS_REFERENCE") {
-        let result = Command::new(reference)
-            .arg(console_id)
-            .arg(path)
-            .output()
-            .expect("run pinned rcheevos SNES reference");
-        assert!(
-            result.status.success(),
-            "reference failed: {}",
-            String::from_utf8_lossy(&result.stderr)
-        );
-        assert_eq!(
-            String::from_utf8(result.stdout).unwrap().trim(),
-            expected,
-            "pinned reference vs known SNES hash"
-        );
-    }
 }
 
 #[test]

@@ -3,7 +3,7 @@ use std::process::ExitCode;
 
 use game_anatomy::{Platform, generate_hash, generate_hash_with_platform};
 
-const USAGE: &str = "Usage: game-anatomy [--platform ps1|ps2|psp|snes] [--] <path>\n\nAuto-selects supported media from contents or SNES .bs/.fig/.sfc/.smc/.swc hints unless a platform is selected.\nExplicit selection chooses a hasher; it does not enable unsupported formats or ZIPs.\nPrints only the RetroAchievements-compatible MD5.";
+const USAGE: &str = "Usage: game-anatomy [--platform ps1|ps2|psp|snes|nes] [--] <path>\n\nAuto-selects supported media from contents or NES .nes/.fds and SNES .bs/.fig/.sfc/.smc/.swc hints unless a platform is selected.\nExplicit selection chooses a hasher; it does not enable unsupported formats or ZIPs.\nPrints only the RetroAchievements-compatible MD5.";
 
 fn run() -> Result<(), String> {
     let mut args = std::env::args_os().skip(1);
@@ -22,7 +22,7 @@ fn run() -> Result<(), String> {
             }
             let value = args
                 .next()
-                .ok_or("--platform requires ps1, ps2, psp, or snes")?;
+                .ok_or("--platform requires ps1, ps2, psp, snes, or nes")?;
             platform = Some(
                 value
                     .to_str()

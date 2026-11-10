@@ -8,10 +8,10 @@ use pyo3::types::PyDict;
 ///
 /// Accepts str or os.PathLike paths. Serial is None when unavailable. Releases
 /// the GIL while reading media. Hashing failures raise RuntimeError.
-/// platform=None uses contents or case-insensitive .bs/.fig/.sfc/.smc/.swc SNES hints.
-/// "ps1", "ps2", "psp", or "snes" explicitly selects a hasher without detection
+/// platform=None uses contents or NES .nes/.fds and SNES .bs/.fig/.sfc/.smc/.swc hints.
+/// "ps1", "ps2", "psp", "snes", or "nes" explicitly selects a hasher without detection
 /// or fallback, overriding filename hints. Invalid selectors raise ValueError.
-/// SNES returns platform="snes", serial=None, and console ID 3.
+/// Cartridge ROMs return serial=None; SNES uses console ID 3, NES uses ID 7.
 #[pyfunction]
 #[pyo3(signature = (path, *, platform=None))]
 fn generate_hash(py: Python<'_>, path: PathBuf, platform: Option<&str>) -> PyResult<Py<PyDict>> {

@@ -16,6 +16,8 @@ use crate::{GameInfo, HashError, Platform, serial};
 const MAX_INPUT_BYTES: u64 = 64 * 1024 * 1024;
 /// Case-insensitive filename extensions rcheevos maps to SNES.
 const SNES_EXTENSIONS: [&str; 5] = ["bs", "fig", "sfc", "smc", "swc"];
+/// Upstream maps both cartridge and Famicom disk extensions to NES (console 7).
+const NES_EXTENSIONS: [&str; 2] = ["nes", "fds"];
 
 /// Adapts a [`DiscImage`] to [`SectorSource`]; the orphan rule forbids a direct
 /// impl here because both the trait and the type are foreign to this crate.
@@ -43,6 +45,7 @@ impl Platform {
             Self::PlayStation2 => ("ps2", 21),
             Self::PlayStationPortable => ("psp", 41),
             Self::SuperNintendo => ("snes", 3),
+            Self::NintendoEntertainmentSystem => ("nes", 7),
         };
         GameInfo {
             platform,
@@ -68,7 +71,8 @@ fn inspect(
 ) -> Result<GameInfo, HashError> {
     let input = resolve_playlists(input)?;
     let input = input.as_ref();
-    if probe_pbp(input)? {
+    let magic = probe_magic(input)?;
+    if magic == *b"\0PBP" {
         if platform.is_some_and(|platform| platform != Platform::PlayStationPortable) {
             return unavailable("PBP media requires platform psp");
         }
@@ -78,14 +82,29 @@ fn inspect(
     }
 
     // SNES extension hints (upstream's bs/fig/sfc/smc/swc) also cover aftermarket
-    // ROMs with incomplete headers. Explicit selection never consults these hints.
-    // Without a hint, the header probe runs before optical media parsing.
-    let require_snes_header = platform.is_none()
-        && !input.extension().is_some_and(|extension| {
-            SNES_EXTENSIONS
-                .iter()
-                .any(|hint| extension.eq_ignore_ascii_case(hint))
-        });
+    // ROMs with incomplete headers and outrank NES/FDS magic, as upstream selects
+    // by extension. Explicit selection never consults these hints. Without a hint,
+    // the header probe runs before optical media parsing.
+    let snes_hint = input.extension().is_some_and(|extension| {
+        SNES_EXTENSIONS
+            .iter()
+            .any(|hint| extension.eq_ignore_ascii_case(hint))
+    });
+    let has_nes_header = magic == *b"NES\x1a" || magic == *b"FDS\x1a";
+    if platform == Some(Platform::NintendoEntertainmentSystem)
+        || (platform.is_none()
+            && ((has_nes_header && !snes_hint)
+                || input.extension().is_some_and(|extension| {
+                    NES_EXTENSIONS
+                        .iter()
+                        .any(|hint| extension.eq_ignore_ascii_case(hint))
+                })))
+    {
+        let identity_md5 = hash_nes(input, has_nes_header)?;
+        return Ok(Platform::NintendoEntertainmentSystem.info(identity_md5, None));
+    }
+
+    let require_snes_header = platform.is_none() && !snes_hint;
     if matches!(platform, None | Some(Platform::SuperNintendo))
         && let Some(identity_md5) = hash_snes(input, require_snes_header)?
     {
@@ -115,7 +134,9 @@ fn inspect(
             };
             (identity_md5, serial)
         }
-        Platform::SuperNintendo => unreachable!("SNES hashing precedes optical media parsing"),
+        Platform::SuperNintendo | Platform::NintendoEntertainmentSystem => {
+            unreachable!("cartridge hashing precedes optical media parsing")
+        }
     };
     Ok(platform.info(identity_md5, serial))
 }
@@ -193,27 +214,24 @@ fn playlist_filename(bytes: &[u8]) -> Result<&Path, HashError> {
         .map_err(|_| HashError::new("playlist disc filename is not valid UTF-8 on this platform"))
 }
 
-fn probe_pbp(path: &Path) -> Result<bool, HashError> {
+fn probe_magic(path: &Path) -> Result<[u8; 4], HashError> {
     let mut file = File::open(path).map_err(|error| {
         HashError::new(format!("cannot open input {}: {error}", path.display()))
     })?;
     let mut magic = [0; 4];
-    let read = file
-        .read(&mut magic)
+    file.read(&mut magic)
         .map_err(|error| HashError::new(error.to_string()))?;
-    if read == magic.len() && magic == *b"\0PBP" {
-        return Ok(true);
-    }
-    if path
-        .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("pbp"))
+    if magic != *b"\0PBP"
+        && path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("pbp"))
     {
         return Err(HashError::new(format!(
             "{} has a .pbp extension but no \\0PBP magic at byte 0",
             path.display()
         )));
     }
-    Ok(false)
+    Ok(magic)
 }
 
 fn detect_platform(iso: &mut TargetedIso<'_>) -> Result<Platform, HashError> {
@@ -401,6 +419,37 @@ fn stream_psp_entry(
             HashError::new(format!("cannot supply all selected {label} bytes: {error}"))
         })?;
     Ok(())
+}
+
+fn hash_nes(path: &Path, has_header: bool) -> Result<String, HashError> {
+    let mut file = File::open(path).map_err(|error| {
+        HashError::new(format!("cannot open NES ROM {}: {error}", path.display()))
+    })?;
+    // Match upstream: cap before stripping only the 16-byte NES/FDS header.
+    // Trainers, trailing data, and even header-only inputs are hashed as-is.
+    let size = file
+        .metadata()
+        .map_err(|error| HashError::new(error.to_string()))?
+        .len()
+        .min(MAX_INPUT_BYTES);
+    let start = if size > 16 && has_header { 16 } else { 0 };
+    let selected = size - start;
+    file.seek(SeekFrom::Start(start))
+        .map_err(|error| HashError::new(format!("cannot seek NES ROM payload: {error}")))?;
+    let mut md5 = Md5::new();
+    let mut remaining = selected;
+    let mut buffer = [0; 64 * 1024];
+    while remaining != 0 {
+        let wanted = remaining.min(buffer.len() as u64) as usize;
+        file.read_exact(&mut buffer[..wanted]).map_err(|error| {
+            HashError::new(format!(
+                "cannot supply all {selected} selected NES ROM bytes: {error}"
+            ))
+        })?;
+        md5.update(&buffer[..wanted]);
+        remaining -= wanted as u64;
+    }
+    Ok(hex::encode(md5.finalize()))
 }
 
 fn has_snes_header(file: &mut File, start: u64, size: u64) -> Result<bool, HashError> {

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Build the pinned stock C hasher, then compare the synthetic Rust fixtures."""
+"""Compare synthetic fixtures and optional local NES ROMs against pinned rcheevos."""
 
+import argparse
 import hashlib
 import io
 import os
@@ -16,7 +17,38 @@ ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / "target" / "rcheevos-reference"
 
 
+def compare_nes(directory, reference):
+    images = sorted(
+        path for path in directory.rglob("*")
+        if path.is_file() and path.suffix.lower() in (".nes", ".fds")
+    )
+    if not images:
+        raise SystemExit(f"No NES ROMs found in {directory}")
+    target_dir = ROOT / "target"
+    subprocess.run(
+        ["cargo", "build", "--bin", "game-anatomy", "--target-dir", str(target_dir)],
+        check=True,
+        cwd=ROOT,
+    )
+    cli = target_dir / "debug" / "game-anatomy"
+    for image in images:
+        expected = subprocess.check_output([str(reference), "7", str(image)], text=True).strip()
+        for label, command in (
+            ("rcheevos auto", [str(reference), "0", str(image)]),
+            ("Rust auto", [str(cli), "--", str(image)]),
+            ("Rust explicit", [str(cli), "--platform", "nes", "--", str(image)]),
+        ):
+            actual = subprocess.check_output(command, text=True).strip()
+            if actual != expected:
+                raise SystemExit(f"{image}: {label}: {actual} != rcheevos NES: {expected}")
+    print(f"NES: {len(images)}/{len(images)} local ROMs match (auto and explicit)", flush=True)
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--filter", default="compatibility::", help="Cargo test name filter")
+    parser.add_argument("--nes-dir", type=Path, help="Also compare every .nes/.fds ROM in this directory")
+    args = parser.parse_args()
     BUILD.mkdir(parents=True, exist_ok=True)
     archive = BUILD / f"{REVISION}.tar.gz"
     if not archive.exists():
@@ -53,11 +85,13 @@ def main():
     )
     print(f"Comparing against rcheevos {REVISION} (verified SHA-256)", flush=True)
     subprocess.run(
-        ["cargo", "test", "--test", "hashing", "compatibility::", "--", "--nocapture"],
+        ["cargo", "test", "--test", "hashing", args.filter, "--", "--nocapture"],
         check=True,
         cwd=ROOT,
         env={**os.environ, "RCHEEVOS_REFERENCE": str(binary)},
     )
+    if args.nes_dir is not None:
+        compare_nes(args.nes_dir.resolve(), binary)
 
 
 if __name__ == "__main__":

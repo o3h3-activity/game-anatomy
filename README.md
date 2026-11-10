@@ -12,7 +12,8 @@ cargo run --release -- "game.iso"
 ```
 
 Prints the lowercase MD5. Errors go to stderr with a nonzero exit status.
-Accepts ISO, BIN, CUE, MDF, and PSP PBP files. For MDS/MDF pairs, pass the MDF.
+Accepts ISO, BIN, CUE, MDF, PSP PBP, SNES ROMs, and NES/Famicom `.nes`/`.fds` files.
+For MDS/MDF pairs, pass the MDF.
 
 ## Python
 
@@ -48,10 +49,15 @@ lookup is performed; the platform ID is a console ID, not a game ID.
 
 ## Platforms compatibility TODO
 
+4567 of 12194 games with achievements are supported:
+```text
+███████▌░░░░░░░░░░░░ 37.5%
+```
+
 | TODO | Platform (RA ID) | Games with achievements |
 | --- | --- | ---: |
 | [x] | SNES / Super Famicom (3) | [1,198](https://retroachievements.org/system/3-snes-super-famicom/games) |
-| [ ] | NES / Famicom (7) | [1,129](https://retroachievements.org/system/7-nes-famicom/games) |
+| [x] | NES / Famicom (7) | [1,129](https://retroachievements.org/system/7-nes-famicom/games) |
 | [x] | PlayStation 2 (21) | [961](https://retroachievements.org/system/21-playstation-2/games) |
 | [x] | PlayStation (12) | [919](https://retroachievements.org/system/12-playstation/games) |
 | [ ] | Game Boy Advance (5) | [782](https://retroachievements.org/system/5-game-boy-advance/games) |

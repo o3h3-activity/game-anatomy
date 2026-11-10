@@ -2,6 +2,7 @@
 //! `tests/reference/compare.py` enables live comparisons; normal tests use the
 //! same literal known hashes without needing a network connection or C compiler.
 
+mod nes;
 mod playlists;
 mod ps1;
 mod ps2;
@@ -78,6 +79,29 @@ fn missing_boot_targets_are_not_replaced_by_decoys() {
             );
         }
         assert!(game_info(iso.path()).is_err(), "{name}: must reject");
+    }
+}
+
+/// Compares a known hash with the pinned rcheevos reference for one console ID
+/// (`0` = automatic selection) when `RCHEEVOS_REFERENCE` is set.
+fn check_reference(path: &Path, console_id: &str, expected: &str) {
+    if let Some(reference) = std::env::var_os("RCHEEVOS_REFERENCE") {
+        let result = Command::new(reference)
+            .arg(console_id)
+            .arg(path)
+            .output()
+            .expect("run pinned rcheevos reference");
+        assert!(
+            result.status.success(),
+            "reference failed: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(
+            String::from_utf8(result.stdout).unwrap().trim(),
+            expected,
+            "pinned reference (console {console_id}) vs known hash for {}",
+            path.display()
+        );
     }
 }
 
