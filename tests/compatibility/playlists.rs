@@ -83,6 +83,7 @@ fn empty_or_missing_first_disc_does_not_fall_through() {
                 .arg(playlist.path())
                 .output()
                 .unwrap();
+
             assert_eq!(output.status.code(), Some(1));
             assert!(output.stdout.is_empty());
         }

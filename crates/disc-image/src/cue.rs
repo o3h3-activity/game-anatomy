@@ -78,6 +78,7 @@ impl CueSheet {
 
         for raw in bytes.split(|byte| *byte == b'\n' || *byte == b'\r') {
             let line = trim_ascii(raw);
+
             if line.is_empty() {
                 continue;
             }
@@ -86,6 +87,7 @@ impl CueSheet {
                 .iter()
                 .position(|byte| byte.is_ascii_whitespace())
                 .unwrap_or(line.len());
+
             let (command, tail) = line.split_at(split);
             let rest = trim_ascii(tail);
 
@@ -109,9 +111,11 @@ impl CueSheet {
                         tracks: Vec::new(),
                     });
                 }
+
                 "TRACK" => {
                     let mut fields = ascii_text(rest, "TRACK fields")?.split_whitespace();
                     let number_text = fields.next().ok_or("TRACK requires a number and mode")?;
+
                     let number = number_text
                         .parse()
                         .map_err(|_| format!("bad TRACK number: {number_text}"))?;
@@ -128,14 +132,17 @@ impl CueSheet {
                         indices: Vec::new(),
                     });
                 }
+
                 "INDEX" => {
                     let mut fields = ascii_text(rest, "INDEX fields")?.split_whitespace();
                     let number_text = fields.next().ok_or("INDEX requires a number and time")?;
+
                     let number = number_text
                         .parse()
                         .map_err(|_| format!("bad INDEX number: {number_text}"))?;
 
                     let time_text = fields.next().ok_or("INDEX requires a number and time")?;
+
                     let time = Msf::parse(time_text)
                         .ok_or_else(|| format!("bad INDEX time: {time_text}"))?;
 
@@ -143,12 +150,15 @@ impl CueSheet {
                         .indices
                         .push(Index { number, time });
                 }
+
                 "FLAGS" => {
                     Self::last_track(&mut files)?;
                     ascii_text(rest, "FLAGS fields")?;
                 }
+
                 "PREGAP" | "POSTGAP" | "CATALOG" | "CDTEXTFILE" | "TITLE" | "PERFORMER"
                 | "SONGWRITER" | "ISRC" => {}
+
                 other => return Err(format!("unknown CUE directive: {other}")),
             }
         }
@@ -179,10 +189,12 @@ fn trim_ascii(bytes: &[u8]) -> &[u8] {
         .iter()
         .position(|byte| !byte.is_ascii_whitespace())
         .unwrap_or(bytes.len());
+
     let end = bytes
         .iter()
         .rposition(|byte| !byte.is_ascii_whitespace())
         .map_or(start, |index| index + 1);
+
     &bytes[start..end]
 }
 
@@ -201,12 +213,15 @@ fn split_file(rest: &[u8]) -> Result<(PathBuf, Option<String>), String> {
         match stripped.iter().position(|byte| *byte == b'\"') {
             Some(end) => {
                 let tail = trim_ascii(&stripped[end + 1..]);
+
                 let split = tail
                     .iter()
                     .position(|byte| byte.is_ascii_whitespace())
                     .unwrap_or(tail.len());
+
                 (&stripped[..end], (!tail.is_empty()).then(|| &tail[..split]))
             }
+
             None => (stripped, None),
         }
     } else {
@@ -214,6 +229,7 @@ fn split_file(rest: &[u8]) -> Result<(PathBuf, Option<String>), String> {
             .iter()
             .position(|byte| byte.is_ascii_whitespace())
             .unwrap_or(rest.len());
+
         (
             &rest[..split],
             (split < rest.len()).then(|| trim_ascii(&rest[split..])),
@@ -224,6 +240,7 @@ fn split_file(rest: &[u8]) -> Result<(PathBuf, Option<String>), String> {
         .filter(|tail| !tail.is_empty())
         .map(|tail| ascii_text(tail, "FILE type").map(str::to_owned))
         .transpose()?;
+
     Ok((filename_path(name)?, file_type))
 }
 

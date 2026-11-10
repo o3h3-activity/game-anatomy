@@ -1,3 +1,4 @@
 /target
 games
 /bindings/python/out
+__pycache__

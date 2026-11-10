@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare synthetic fixtures and optional local NES ROMs against pinned rcheevos."""
+"""Compare synthetic fixtures and optional local NES/DS/IMG files against pinned rcheevos."""
 
 import argparse
 import hashlib
@@ -17,15 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / "target" / "rcheevos-reference"
 
 
-def compare_nes(directory, reference):
-    images = sorted(
-        path for path in directory.rglob("*")
-        if path.is_file() and path.suffix.lower() in (".nes", ".fds")
-    )
-
-    if not images:
-        raise SystemExit(f"No NES ROMs found in {directory}")
-
+def build_cli():
     target_dir = ROOT / "target"
     subprocess.run(
         ["cargo", "build", "--bin", "game-anatomy", "--target-dir", str(target_dir)],
@@ -33,7 +25,17 @@ def compare_nes(directory, reference):
         cwd=ROOT,
     )
 
-    cli = target_dir / "debug" / "game-anatomy"
+    return target_dir / "debug" / "game-anatomy"
+
+
+def compare_nes(directory, reference, cli):
+    images = sorted(
+        path for path in directory.rglob("*")
+        if path.is_file() and path.suffix.lower() in (".nes", ".fds")
+    )
+
+    if not images:
+        raise SystemExit(f"No NES ROMs found in {directory}")
 
     for image in images:
         expected = subprocess.check_output([str(reference), "7", str(image)], text=True).strip()
@@ -51,10 +53,65 @@ def compare_nes(directory, reference):
     print(f"NES: {len(images)}/{len(images)} local ROMs match (auto and explicit)", flush=True)
 
 
+def compare_nds(directory, reference, cli):
+    images = sorted(
+        path for path in directory.rglob("*")
+        if path.is_file() and path.suffix.lower() == ".nds"
+    )
+
+    if not images:
+        raise SystemExit(f"No Nintendo DS ROMs found in {directory}")
+
+    for image in images:
+        expected = subprocess.check_output([str(reference), "18", str(image)], text=True).strip()
+
+        for label, command in (
+            ("rcheevos auto", [str(reference), "0", str(image)]),
+            ("Rust auto", [str(cli), "--", str(image)]),
+            ("Rust explicit", [str(cli), "--platform", "nds", "--", str(image)]),
+        ):
+            actual = subprocess.check_output(command, text=True).strip()
+
+            if actual != expected:
+                raise SystemExit(f"{image}: {label}: {actual} != rcheevos Nintendo DS: {expected}")
+
+    print(f"Nintendo DS: {len(images)}/{len(images)} local ROMs match (auto and explicit)", flush=True)
+
+
+def compare_img(directory, reference, cli):
+    images = sorted(
+        path for path in directory.rglob("*")
+        if path.is_file() and path.suffix.lower() == ".img"
+    )
+
+    if not images:
+        raise SystemExit(f"No IMG files found in {directory}")
+
+    for image in images:
+        # rcheevos logs its unmapped-extension fallback on stderr; show it only on failure.
+        reference_run = subprocess.run(
+            [str(reference), "0", str(image)], capture_output=True, text=True
+        )
+
+        if reference_run.returncode != 0:
+            raise SystemExit(f"{image}: rcheevos failed: {reference_run.stderr.strip()}")
+
+        expected = reference_run.stdout.strip()
+        actual = subprocess.check_output([str(cli), "--", str(image)], text=True).strip()
+
+        if actual != expected:
+            raise SystemExit(f"{image}: Rust auto: {actual} != rcheevos IMG fallback: {expected}")
+
+    print(f"IMG: {len(images)}/{len(images)} local images match (automatic fallback)", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--filter", default="compatibility::", help="Cargo test name filter")
     parser.add_argument("--nes-dir", type=Path, help="Also compare every .nes/.fds ROM in this directory")
+    parser.add_argument("--nds-dir", type=Path, help="Also compare every .nds ROM in this directory")
+    parser.add_argument("--img-dir", type=Path, help="Also compare every .img file using the automatic fallback")
+
     args = parser.parse_args()
 
     BUILD.mkdir(parents=True, exist_ok=True)
@@ -62,6 +119,7 @@ def main():
 
     if not archive.exists():
         url = f"https://codeload.github.com/RetroAchievements/rcheevos/tar.gz/{REVISION}"
+
         with urllib.request.urlopen(url, timeout=60) as response:
             data = response.read()
     else:
@@ -95,7 +153,9 @@ def main():
         check=True,
         cwd=ROOT,
     )
+
     print(f"Comparing against rcheevos {REVISION} (verified SHA-256)", flush=True)
+
     subprocess.run(
         ["cargo", "test", "--test", "hashing", args.filter, "--", "--nocapture"],
         check=True,
@@ -103,8 +163,17 @@ def main():
         env={**os.environ, "RCHEEVOS_REFERENCE": str(binary)},
     )
 
+    if args.nes_dir is not None or args.nds_dir is not None or args.img_dir is not None:
+        cli = build_cli()
+
     if args.nes_dir is not None:
-        compare_nes(args.nes_dir.resolve(), binary)
+        compare_nes(args.nes_dir.resolve(), binary, cli)
+
+    if args.nds_dir is not None:
+        compare_nds(args.nds_dir.resolve(), binary, cli)
+
+    if args.img_dir is not None:
+        compare_img(args.img_dir.resolve(), binary, cli)
 
 
 if __name__ == "__main__":

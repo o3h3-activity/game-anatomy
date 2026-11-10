@@ -1,12 +1,12 @@
 //! Offline RetroAchievements-compatible game hashes with automatic or explicit platform selection.
 //!
 //! Supports PlayStation, PlayStation 2, PSP, Super Nintendo / Super Famicom,
-//! and NES / Famicom. The returned MD5 identifies platform-selected content;
-//! cartridge ROMs omit platform-specific headers when present.
+//! NES / Famicom, and Nintendo DS. The returned MD5 identifies platform-selected
+//! content, not necessarily the entire image or ROM.
 //! Streaming MD5 uses RustCrypto's `md-5` crate; lowercase encoding uses `hex`.
 //! MD5 is required for compatibility, not cryptographic integrity.
 //!
-//! The CLI accepts one file path and an optional `--platform ps1|ps2|psp|snes|nes`:
+//! The CLI accepts one file path and an optional `--platform ps1|ps2|psp|snes|nes|nds`:
 //!
 //! ```text
 //! cargo run --quiet -- "games/Tokyo Xtreme Racer 3.ISO"
@@ -14,7 +14,7 @@
 //!
 //! Successful output is only the lowercase MD5 followed by a newline. Errors
 //! go to stderr with a nonzero exit status and no hash on stdout.
-//! Supply an ISO, BIN, MDF, CUE sheet, PSP PBP, raw SNES/NES ROM, or M3U playlist;
+//! Supply an ISO, BIN, MDF, CUE sheet, PSP PBP, raw SNES/NES/DS ROM, IMG, or M3U playlist;
 //! for MDS/MDF pairs, use the MDF. Playlists select the first referenced game,
 //! not the playlist text.
 //!
@@ -38,12 +38,14 @@
 //!
 //! The binding releases the GIL while hashing and returns a dictionary:
 //!
-//! - `platform`: detected or selected slug (`ps1`, `ps2`, `psp`, `snes`, or `nes`).
+//! - `platform`: detected or selected slug (`ps1`, `ps2`, `psp`, `snes`, `nes`, or `nds`);
+//!   `unknown` for the automatic IMG fallback, which does not identify a console.
 //! - `serial`: raw boot filename or PSP `DISC_ID` text; `None` for cartridges or if unavailable.
 //!   Case, punctuation, and text whitespace are preserved; no normalization or
 //!   serial-format validation is performed.
 //! - `identity_md5`: lowercase, 32-character RetroAchievements-compatible MD5.
-//! - `retroachievements_platform_id`: console ID (PS1 = 12, PS2 = 21, PSP = 41, SNES = 3, NES = 7),
+//! - `retroachievements_platform_id`: console ID (PS1 = 12, PS2 = 21, PSP = 41,
+//!   SNES = 3, NES = 7, Nintendo DS = 18, unknown IMG = 0),
 //!   as defined in [rcheevos](https://github.com/RetroAchievements/rcheevos/blob/master/include/rc_consoles.h).
 //!
 //! Hashing failures raise `RuntimeError`. The Rust [`generate_hash`] API and
@@ -51,23 +53,37 @@
 //!
 //! # Platform selection
 //!
+//! Automatic, case-insensitive `.img` inputs use rcheevos' unmodified file-prefix hash
+//! of at most 64 MiB, before content detection. Metadata reports `platform="unknown"`,
+//! `serial=None`, and console ID `0`. No filesystem or game extraction is performed.
+//! Explicit platform selection bypasses this IMG fallback.
+//!
 //! [`generate_hash`] and [`game_info`] use media contents or console-specific filename
-//! hints. Case-insensitive `.nes`/`.fds` select NES; `.bs`/`.fig`/`.sfc`/`.smc`/`.swc`
-//! select SNES, without validating internal cartridge metadata. Without a SNES hint,
-//! NES/FDS header magic selects NES; recognized PBP magic always selects PSP.
+//! hints. Case-insensitive `.nds` selects Nintendo DS; `.nes`/`.fds` select NES;
+//! `.bs`/`.fig`/`.sfc`/`.smc`/`.swc` select SNES. Filename hints do not validate
+//! internal cartridge metadata and outrank NES/FDS header magic. Without a hint,
+//! NES/FDS header magic selects NES; outside automatic IMG selection, recognized
+//! PBP magic always selects PSP.
 //! Ambiguous `.bin`, `.rom`, and `.zip` extensions never select a console.
 //! SNES content detection checks internal LoROM, HiROM, ExLoROM, or ExHiROM headers.
 //! Use [`generate_hash_with_platform`] or [`game_info_with_platform`] when the
 //! platform is known but identifying evidence and filename hints are absent.
 //! Explicit selection overrides filename hints without auto-detection or fallback;
 //! it still requires that hasher's media and content. Only implemented platforms
-//! are selectable. Generic ROM hashing and ZIP extraction are unsupported.
+//! are selectable. Automatic generic hashing is limited to `.img`; other unknown
+//! formats, generic platform selectors, and ZIP extraction remain unsupported.
 //! The SNES hasher caps input at 64 MiB, then skips a 512-byte copier header if
 //! the selected size modulo 8192 is 512. It performs no deinterleaving or byte swapping.
 //! The NES hasher also caps input at 64 MiB before removing a 16-byte NES/FDS header,
 //! and removes it only when more than 16 bytes are present. iNES and NES 2.0 use
 //! the same algorithm: trainers and trailing data remain, declared sizes are ignored.
 //! Empty and header-only NES inputs are hashed as-is, matching rcheevos.
+//! Nintendo DS hashes the first 352 header bytes, the declared ARM9 and ARM7 code
+//! sections, then 2560 icon/banner bytes, zero-padding a short or missing banner.
+//! A recognized 512-byte SuperCard wrapper is skipped, including for section offsets.
+//! Combined ARM code sizes must not exceed 16 MiB; the ROM itself is not capped.
+//! Truncated headers or code sections are rejected. Nintendo DS selection requires
+//! a `.nds` filename hint or an explicit platform; logo/CRC validation is not required.
 
 mod hash;
 mod serial;
@@ -105,7 +121,7 @@ impl From<String> for HashError {
 
 /// An implemented platform-specific hash algorithm.
 ///
-/// String selectors use the exact slugs `ps1`, `ps2`, `psp`, `snes`, and `nes`. Unknown or
+/// String selectors use the exact slugs `ps1`, `ps2`, `psp`, `snes`, `nes`, and `nds`. Unknown or
 /// unimplemented platforms are rejected rather than treated as generic MD5.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Platform {
@@ -123,6 +139,9 @@ pub enum Platform {
 
     /// Nintendo Entertainment System / Famicom (RetroAchievements console ID 7).
     NintendoEntertainmentSystem,
+
+    /// Nintendo DS (RetroAchievements console ID 18).
+    NintendoDs,
 }
 
 impl std::str::FromStr for Platform {
@@ -135,8 +154,10 @@ impl std::str::FromStr for Platform {
             "psp" => Ok(Self::PlayStationPortable),
             "snes" => Ok(Self::SuperNintendo),
             "nes" => Ok(Self::NintendoEntertainmentSystem),
+            "nds" => Ok(Self::NintendoDs),
+
             _ => Err(HashError::new(format!(
-                "unsupported platform {value:?}; supported platforms: ps1, ps2, psp, snes, nes"
+                "unsupported platform {value:?}; supported platforms: ps1, ps2, psp, snes, nes, nds"
             ))),
         }
     }
@@ -145,17 +166,18 @@ impl std::str::FromStr for Platform {
 /// Game metadata and its RetroAchievements-compatible identity hash.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameInfo {
-    /// Platform slug: `ps1`, `ps2`, `psp`, `snes`, or `nes`.
+    /// Platform slug: `ps1`, `ps2`, `psp`, `snes`, `nes`, `nds`, or `unknown` for IMG fallback.
     pub platform: &'static str,
 
     /// Raw boot filename or PSP `DISC_ID` text, without normalization.
-    /// Always `None` for SNES and NES cartridge ROMs.
+    /// Always `None` for SNES, NES, DS, and generic IMG hashing.
     pub serial: Option<String>,
 
-    /// Lowercase, 32-character MD5 of the platform-selected identity content.
+    /// Lowercase, 32-character MD5 of the selected identity content.
     pub identity_md5: String,
 
-    /// RetroAchievements console ID: PS1 = 12, PS2 = 21, PSP = 41, SNES = 3, NES = 7.
+    /// RetroAchievements console ID: PS1 = 12, PS2 = 21, PSP = 41, SNES = 3, NES = 7, DS = 18.
+    /// Generic IMG fallback uses 0 (unknown); it does not identify a console.
     pub retroachievements_platform_id: u32,
 }
 
@@ -164,7 +186,8 @@ pub struct GameInfo {
 /// PlayStation serials come from the resolved boot executable; PSP serials come
 /// from `DISC_ID` in PARAM.SFO (inside the ISO or PBP). Missing or malformed
 /// serial metadata yields `None` without preventing identity hashing.
-/// SNES and NES serials are `None`. M3U inputs return metadata from the first game.
+/// SNES, NES, DS, and generic IMG serials are `None`.
+/// M3U inputs return metadata from the first game.
 ///
 /// # Errors
 ///
@@ -175,12 +198,15 @@ pub fn game_info(input: &Path) -> Result<GameInfo, HashError> {
 
 /// Compute a lowercase, 32-character RetroAchievements-compatible MD5.
 ///
-/// Automatically selects PlayStation, PlayStation 2, PSP, SNES, or NES.
-/// Case-insensitive `.nes`/`.fds` hints select NES and `.bs`/`.fig`/`.sfc`/`.smc`/`.swc`
-/// hints select SNES, even over NES/FDS header magic; other inputs use content
-/// detection before optical media.
+/// Automatically selects PlayStation, PlayStation 2, PSP, SNES, NES, or Nintendo DS.
+/// Case-insensitive `.nds` selects DS, `.nes`/`.fds` select NES, and
+/// `.bs`/`.fig`/`.sfc`/`.smc`/`.swc` select SNES, even over NES/FDS header magic;
+/// other inputs use content detection before optical media.
+/// Automatic `.img` inputs instead use a generic, unmodified prefix hash of at most
+/// 64 MiB, without content detection; their platform is `unknown` and console ID is 0.
 /// Reads filesystem metadata and platform-selected content for optical media,
 /// or raw cartridge data for SNES/NES (up to 64 MiB, excluding recognized headers).
+/// Nintendo DS reads its header, declared ARM code, and zero-padded banner.
 /// Does not scan physical sectors, build reports, extract serials, calculate
 /// unrelated full-image integrity hashes, or access the network.
 /// M3U playlists resolve their first disc before detection and hashing, relative

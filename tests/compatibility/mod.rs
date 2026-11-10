@@ -2,6 +2,8 @@
 //! `tests/reference/compare.py` enables live comparisons; normal tests use the
 //! same literal known hashes without needing a network connection or C compiler.
 
+mod img;
+mod nds;
 mod nes;
 mod playlists;
 mod ps1;
@@ -41,6 +43,7 @@ fn psp_known_hashes_and_boot_selection() {
 #[test]
 fn missing_boot_targets_are_not_replaced_by_decoys() {
     let reference = std::env::var_os("RCHEEVOS_REFERENCE");
+
     let cases = [
         (
             "PS2 missing BOOT2 target",
@@ -70,11 +73,13 @@ fn missing_boot_targets_are_not_replaced_by_decoys() {
                 .arg(iso.path())
                 .output()
                 .expect("run pinned rcheevos reference driver");
+
             assert_eq!(
                 result.status.code(),
                 Some(1),
                 "{name}: reference must reject"
             );
+
             assert!(
                 result.stdout.is_empty(),
                 "{name}: reference must emit no hash"
@@ -94,11 +99,13 @@ fn check_reference(path: &Path, console_id: &str, expected: &str) {
             .arg(path)
             .output()
             .expect("run pinned rcheevos reference");
+
         assert!(
             result.status.success(),
             "reference failed: {}",
             String::from_utf8_lossy(&result.stderr)
         );
+
         assert_eq!(
             String::from_utf8(result.stdout).unwrap().trim(),
             expected,
@@ -117,6 +124,7 @@ fn check_cases(cases: Vec<Case>) {
 
         if case.console_id != 41 {
             let cooked = std::fs::read(iso.path()).expect("read cooked fixture");
+
             for mode in [1, 2] {
                 check_cd_layouts(&case, &cooked, mode, reference.as_deref());
             }
@@ -141,16 +149,19 @@ fn check_image(case: &Case, layout: &str, image: &Path, reference: Option<&std::
         } else {
             case.console_id
         };
+
         let result = Command::new(reference)
             .arg(console_id.to_string())
             .arg(image)
             .output()
             .expect("run pinned rcheevos reference driver");
+
         assert!(
             result.status.success(),
             "{context}: reference failed: {}",
             String::from_utf8_lossy(&result.stderr)
         );
+
         assert_eq!(
             String::from_utf8(result.stdout)
                 .expect("reference hash is UTF-8")
@@ -162,10 +173,12 @@ fn check_image(case: &Case, layout: &str, image: &Path, reference: Option<&std::
 
     let info = game_info(image).unwrap_or_else(|error| panic!("{context}: {error}"));
     assert_eq!(info.identity_md5, case.expected, "{context}: known hash");
+
     assert_eq!(
         info.retroachievements_platform_id, case.console_id,
         "{context}: console"
     );
+
     assert_eq!(info.serial.as_deref(), case.serial, "{context}: serial");
 }
 
@@ -178,6 +191,7 @@ fn raw_sectors(cooked: &[u8], mode: u8) -> Vec<u8> {
         sector[1..11].fill(0xff);
         // BCD absolute MSF address: logical sector zero is 00:02:00.
         let address = index + 150;
+
         for (byte, value) in
             sector[12..15]
                 .iter_mut()
@@ -185,9 +199,11 @@ fn raw_sectors(cooked: &[u8], mode: u8) -> Vec<u8> {
         {
             *byte = ((value / 10) << 4 | value % 10) as u8;
         }
+
         sector[15] = mode;
         sector[offset..offset + 2048].copy_from_slice(payload);
     }
+
     raw
 }
 
@@ -212,6 +228,7 @@ fn check_cd_layouts(case: &Case, cooked: &[u8], mode: u8, reference: Option<&std
     let mut combined = raw.clone();
     combined.extend_from_slice(&vec![0xa7; 160 * 2352]);
     let mixed = write_bytes("bin", &combined);
+
     let cue = write_bytes(
         "cue",
         format!(
@@ -221,6 +238,7 @@ fn check_cd_layouts(case: &Case, cooked: &[u8], mode: u8, reference: Option<&std
             msf(150 + frames),
         ).as_bytes(),
     );
+
     check_image(
         case,
         &format!("MODE{mode} shared-file mixed-mode CUE"),
@@ -231,10 +249,12 @@ fn check_cd_layouts(case: &Case, cooked: &[u8], mode: u8, reference: Option<&std
     // Separate FILE offsets reset to zero. A second data track is deliberately
     // present after the audio: the selected game must still come from track 1.
     let audio = write_bytes("bin", &vec![0xa7; 160 * 2352]);
+
     let decoy = write_iso(vec![IsoFile::new(
         "NOT_GAME.DAT",
         b"later data track".to_vec(),
     )]);
+
     let decoy_raw = write_bytes(
         "bin",
         &raw_sectors(&std::fs::read(decoy.path()).unwrap(), mode),
@@ -249,6 +269,7 @@ fn check_cd_layouts(case: &Case, cooked: &[u8], mode: u8, reference: Option<&std
             decoy_raw.path().file_name().unwrap().to_str().unwrap(),
         ).as_bytes(),
     );
+
     check_image(
         case,
         &format!("MODE{mode} separate-file multi-track CUE"),

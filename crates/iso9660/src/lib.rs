@@ -58,18 +58,22 @@ pub fn read_root<S: SectorSource>(disc: &mut S) -> Result<Option<DirEntry>, Stri
         let sector = disc
             .read_lba(lba)
             .map_err(|error| format!("read VD @{lba}: {error}"))?;
+
         if &sector[1..6] != b"CD001" {
             break;
         }
 
         found_descriptor = true;
+
         match sector[0] {
             1 => {
                 let parsed = parse_primary_root(&sector)?;
+
                 if root.is_none() {
                     root = Some(parsed);
                 }
             }
+
             255 => break,
             _ => {}
         }
@@ -84,6 +88,7 @@ pub fn read_root<S: SectorSource>(disc: &mut S) -> Result<Option<DirEntry>, Stri
 
 fn parse_primary_root(sector: &[u8; ISO_SECTOR]) -> Result<DirEntry, String> {
     let root_len = usize::from(sector[156]);
+
     if root_len != 34 {
         return Err(format!(
             "PVD root directory record has length {root_len}, expected 34"
@@ -153,6 +158,7 @@ impl DirEntry {
             }
 
             let take = remaining.min(u64::from(extent.size));
+
             if extent.file_unit_size == 0 {
                 if extent.interleave_gap != 0 {
                     return Err(io::Error::new(
@@ -166,10 +172,12 @@ impl DirEntry {
                 let unit_bytes = u64::from(extent.file_unit_size) * ISO_SECTOR as u64;
                 let mut extent_remaining = take;
                 let mut lba = u64::from(extent.lba);
+
                 while extent_remaining > 0 {
                     let unit_take = extent_remaining.min(unit_bytes);
                     disc.stream_extent(lba, unit_take, |bytes| feed(bytes))?;
                     extent_remaining -= unit_take;
+
                     if extent_remaining != 0 {
                         lba = lba
                             .checked_add(unit_take.div_ceil(ISO_SECTOR as u64))
@@ -208,6 +216,7 @@ impl DirEntry {
 
         let mut bytes = Vec::with_capacity(size as usize);
         self.stream(disc, size, |chunk| bytes.extend_from_slice(chunk))?;
+
         Ok(bytes)
     }
 }
@@ -221,6 +230,7 @@ fn parse_dir_record(record: &[u8]) -> Result<DirEntry, String> {
     }
 
     let name_len = usize::from(record[32]);
+
     if 33 + name_len > record.len() {
         return Err("directory record name overruns record".into());
     }
@@ -233,11 +243,13 @@ fn parse_dir_record(record: &[u8]) -> Result<DirEntry, String> {
     };
 
     let extent_lba = le32(&record[2..6]);
+
     let lba = extent_lba
         .checked_add(u32::from(record[1]))
         .ok_or_else(|| format!("extended-attribute LBA overflow for {name}"))?;
 
     let extent_size = le32(&record[10..14]);
+
     Ok(DirEntry {
         name,
         size: u64::from(extent_size),
@@ -265,8 +277,10 @@ fn read_dir_extent<S: SectorSource>(
 
     while position < bytes.len() {
         let len = usize::from(bytes[position]);
+
         if len == 0 {
             position = (position / ISO_SECTOR + 1) * ISO_SECTOR;
+
             continue;
         }
 
@@ -285,6 +299,7 @@ fn read_dir_extent<S: SectorSource>(
         *parsed_records += 1;
 
         let entry = parse_dir_record(&bytes[position..position + len])?;
+
         if let Some(last) = entries.last_mut()
             && last.flags & 0x80 != 0
         {
@@ -294,13 +309,16 @@ fn read_dir_extent<S: SectorSource>(
                     last.name
                 ));
             }
+
             last.size = last
                 .size
                 .checked_add(entry.size)
                 .ok_or_else(|| format!("multi-extent size overflow for {}", entry.name))?;
+
             last.extents.extend(entry.extents);
             last.flags = entry.flags;
             position += len;
+
             continue;
         }
 
@@ -373,6 +391,7 @@ impl DirectoryBudget {
 
             self.physical_ranges.insert(start, end);
         }
+
         Ok(())
     }
 }
@@ -387,6 +406,7 @@ fn directory_physical_ranges(entry: &DirEntry) -> Result<Vec<(u64, u64)>, String
         }
 
         let take = remaining.min(u64::from(extent.size));
+
         if extent.file_unit_size == 0 {
             if extent.interleave_gap != 0 {
                 return Err(format!(
@@ -404,10 +424,12 @@ fn directory_physical_ranges(entry: &DirEntry) -> Result<Vec<(u64, u64)>, String
             let unit_bytes = u64::from(extent.file_unit_size) * ISO_SECTOR as u64;
             let mut extent_remaining = take;
             let mut lba = u64::from(extent.lba);
+
             while extent_remaining > 0 {
                 let unit_take = extent_remaining.min(unit_bytes);
                 push_sector_range(&mut ranges, lba, unit_take.div_ceil(ISO_SECTOR as u64))?;
                 extent_remaining -= unit_take;
+
                 if extent_remaining != 0 {
                     lba = lba
                         .checked_add(unit_take.div_ceil(ISO_SECTOR as u64))
@@ -435,6 +457,7 @@ fn push_sector_range(ranges: &mut Vec<(u64, u64)>, start: u64, sectors: u64) -> 
         let end = start
             .checked_add(sectors)
             .ok_or_else(|| "directory sector range overflows".to_string())?;
+
         ranges.push((start, end));
     }
 
@@ -478,6 +501,7 @@ impl<'a, S: SectorSource> TargetedIso<'a, S> {
         }
 
         let mut current = self.root.clone();
+
         for (index, component) in components.iter().enumerate() {
             if index >= MAX_DIRECTORY_DEPTH {
                 return Err(format!(
@@ -486,6 +510,7 @@ impl<'a, S: SectorSource> TargetedIso<'a, S> {
             }
 
             let final_component = index + 1 == components.len();
+
             let candidate = self
                 .read_directory(&current)?
                 .iter()
@@ -496,6 +521,7 @@ impl<'a, S: SectorSource> TargetedIso<'a, S> {
                         && (final_component || entry.is_dir())
                 })
                 .cloned();
+
             let Some(candidate) = candidate else {
                 return Ok(None);
             };
@@ -503,6 +529,7 @@ impl<'a, S: SectorSource> TargetedIso<'a, S> {
             if final_component {
                 return Ok((!candidate.is_dir()).then_some(candidate));
             }
+
             current = candidate;
         }
 
@@ -538,6 +565,7 @@ impl<'a, S: SectorSource> TargetedIso<'a, S> {
                 .budget
                 .consume_directory(entry)
                 .and_then(|()| read_dir_extent(self.disc, entry, &mut self.budget.parsed_records));
+
             self.directories.insert(key.clone(), entries);
         }
 
@@ -558,5 +586,6 @@ fn component_matches(entry_name: &str, wanted: &str) -> bool {
     } else {
         entry_name.split(';').next().unwrap_or(entry_name)
     };
+
     entry_name.eq_ignore_ascii_case(wanted)
 }

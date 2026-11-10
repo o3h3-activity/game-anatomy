@@ -8,17 +8,22 @@ fn param_sfo(disc_id: &str) -> Vec<u8> {
 
     let mut data = Vec::with_capacity(56);
     data.extend_from_slice(b"\0PSF");
+
     for value in [0x101u32, 36, 44, 1] {
         data.extend_from_slice(&value.to_le_bytes());
     }
+
     data.extend_from_slice(&0u16.to_le_bytes());
     data.extend_from_slice(&0x0204u16.to_le_bytes());
+
     for value in [10u32, 12, 0] {
         data.extend_from_slice(&value.to_le_bytes());
     }
+
     data.extend_from_slice(b"DISC_ID\0");
     data.extend_from_slice(disc_id.as_bytes());
     data.extend_from_slice(b"\0\0\0");
+
     data
 }
 
@@ -26,7 +31,9 @@ fn eboot_bin(marker: u8) -> Vec<u8> {
     let mut data = (0u32..6_151)
         .map(|offset| ((offset * 73) ^ (offset >> 5) ^ 0xa5) as u8)
         .collect::<Vec<_>>();
+
     data[6_150] = marker;
+
     data
 }
 

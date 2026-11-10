@@ -10,12 +10,14 @@ use game_anatomy::{
 fn ps1_executable() -> Vec<u8> {
     let mut executable = vec![0; 2048];
     executable[..8].copy_from_slice(b"PS-X EXE");
+
     executable
 }
 
 fn ps2_files() -> Vec<IsoFile> {
     let mut executable = vec![b'2'; 2048];
     executable[..4].copy_from_slice(b"\x7fELF");
+
     vec![
         IsoFile::new("SYSTEM.CNF", b"BOOT2 = cdrom0:\\SLUS_999.99;1\n".to_vec()),
         IsoFile::new("SLUS_999.99", executable),
@@ -26,6 +28,7 @@ fn ps2_files() -> Vec<IsoFile> {
 fn ps1_matches_pinned_rcheevos_vector() {
     let mut executable = ps1_executable();
     executable[0x20..].fill(b'P');
+
     let iso = write_iso(vec![
         IsoFile::new("SYSTEM.CNF", b"BOOT = cdrom:\\SLUS_000.00;1\n".to_vec()),
         IsoFile::new("SLUS_000.00", executable),
@@ -63,6 +66,7 @@ fn psp_iso_matches_pinned_rcheevos_vector() {
     param[..4].copy_from_slice(b"PSF\0");
     let mut eboot = vec![b'E'; 2048];
     eboot[..5].copy_from_slice(b"EBOOT");
+
     let iso = write_iso(vec![
         IsoFile::new("PSP_GAME/PARAM.SFO", param),
         IsoFile::new("PSP_GAME/SYSDIR/EBOOT.BIN", eboot),
@@ -99,6 +103,7 @@ fn ps1_header_selects_content_and_boot_token_preserves_case_without_version() {
     let mut executable = ps1_executable();
     // Bytes beyond the header-selected 2048 bytes must not enter the hash.
     executable.extend_from_slice(&[b'X'; 2048]);
+
     let iso = write_iso(vec![
         IsoFile::new(
             "SYSTEM.CNF",
@@ -228,6 +233,7 @@ fn explicit_platform_never_falls_back_or_skips_selected_content_errors() {
     let pbp = write_bytes("rom", &bytes);
 
     assert!(generate_hash_with_platform(pbp.path(), Platform::PlayStation).is_err());
+
     assert_eq!(
         generate_hash_with_platform(pbp.path(), Platform::PlayStationPortable).unwrap(),
         "67c125036bf47ede8ce642c05f304fb0"
@@ -257,12 +263,15 @@ fn raw_sector_framing_and_cue_offsets_preserve_game_hash() {
     for sector_size in [2336, 2352] {
         let offset = if sector_size == 2336 { 8 } else { 24 };
         let mut raw = vec![0; bytes.len() / 2048 * sector_size];
+
         for (index, payload) in bytes.as_chunks::<2048>().0.iter().enumerate() {
             let sector = &mut raw[index * sector_size..(index + 1) * sector_size];
+
             if sector_size == 2352 {
                 sector[1..11].fill(0xff);
                 sector[15] = 2;
             }
+
             sector[offset..offset + 2048].copy_from_slice(payload);
         }
 
@@ -312,6 +321,7 @@ fn complete_psp_evidence_wins_even_when_other_validator_cannot_read_configuratio
         IsoFile::new("PSP_GAME/PARAM.SFO", b"metadata".to_vec()),
         IsoFile::new("PSP_GAME/SYSDIR/EBOOT.BIN", b"executable".to_vec()),
     ];
+
     files.extend(ps2_files());
     let iso = write_iso(files);
 
@@ -321,6 +331,7 @@ fn complete_psp_evidence_wins_even_when_other_validator_cannot_read_configuratio
     );
 
     iso.truncate_file("SYSTEM.CNF", 0);
+
     assert_eq!(
         generate_hash(iso.path()).unwrap(),
         "43c780f6bcecb4bc8b32bb3b7ad7a5ff"
@@ -343,6 +354,7 @@ fn unresolved_boot_target_does_not_supply_a_serial_for_psx_exe_fallback() {
 fn serial_sfo() -> Vec<u8> {
     let mut data = Vec::new();
     data.extend_from_slice(b"\0PSF");
+
     for value in [0x101u32, 36, 44, 1] {
         data.extend_from_slice(&value.to_le_bytes());
     }
@@ -354,14 +366,17 @@ fn serial_sfo() -> Vec<u8> {
     for value in [10u32, 12, 0] {
         data.extend_from_slice(&value.to_le_bytes());
     }
+
     data.extend_from_slice(b"DISC_ID\0");
     data.extend_from_slice(b"ULUS12345\0\0\0");
+
     data
 }
 
 #[test]
 fn psp_serial_comes_from_sfo_in_iso_and_pbp() {
     let sfo = serial_sfo();
+
     let iso = write_iso(vec![
         IsoFile::new("PSP_GAME/PARAM.SFO", sfo.clone()),
         IsoFile::new("PSP_GAME/SYSDIR/EBOOT.BIN", b"executable".to_vec()),

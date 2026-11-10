@@ -44,6 +44,7 @@ pub(crate) fn sfo_serial(data: &[u8]) -> Option<String> {
 
         let key_start = key_table_offset.checked_add(key_offset)?;
         let key = nul_terminated(data.get(key_start..value_table_offset)?)?;
+
         if key != b"DISC_ID" {
             continue;
         }
@@ -56,12 +57,14 @@ pub(crate) fn sfo_serial(data: &[u8]) -> Option<String> {
         let value_start = value_table_offset.checked_add(value_offset)?;
         let value_max_end = value_start.checked_add(value_max_length)?;
         let value_end = value_start.checked_add(value_length)?;
+
         if value_max_end > data.len() || value_end > value_max_end {
             return None;
         }
 
         let value = data.get(value_start..value_end)?;
         let value = std::str::from_utf8(value.strip_suffix(&[0])?).ok()?;
+
         return Some(value.to_owned());
     }
 
@@ -86,6 +89,7 @@ pub(crate) fn pbp_serial(path: &Path) -> Option<String> {
     }
 
     let mut offsets = [0_u64; 8];
+
     for (index, offset) in offsets.iter_mut().enumerate() {
         *offset = read_u32(&header, 8 + index * 4)? as u64;
     }
@@ -98,6 +102,7 @@ pub(crate) fn pbp_serial(path: &Path) -> Option<String> {
     }
 
     let param_length = offsets[1].checked_sub(offsets[0])?;
+
     if param_length > MAX_SFO_BYTES {
         return None;
     }
@@ -105,6 +110,7 @@ pub(crate) fn pbp_serial(path: &Path) -> Option<String> {
     let mut param = vec![0; param_length as usize];
     file.seek(SeekFrom::Start(offsets[0])).ok()?;
     file.read_exact(&mut param).ok()?;
+
     sfo_serial(&param)
 }
 
@@ -140,6 +146,7 @@ mod tests {
             console_serial(r"bOoT\sLuS_000.00"),
             Some("sLuS_000.00".to_owned())
         );
+
         assert_eq!(console_serial("boot/PSX.EXE"), Some("PSX.EXE".to_owned()));
     }
 
@@ -219,11 +226,13 @@ mod tests {
         sfo.extend_from_slice(b"DISC_ID\0");
         sfo.extend_from_slice(disc_id.as_bytes());
         sfo.push(0);
+
         sfo
     }
 
     fn pbp_with_offsets(sfo: &[u8], offsets: Option<[u32; 8]>) -> Vec<u8> {
         let sfo_end = PBP_HEADER_SIZE as u32 + sfo.len() as u32;
+
         let offsets = offsets.unwrap_or([
             sfo_end - sfo.len() as u32,
             sfo_end,
@@ -238,10 +247,13 @@ mod tests {
         let mut pbp = Vec::with_capacity(PBP_HEADER_SIZE + sfo.len());
         pbp.extend_from_slice(b"\0PBP");
         pbp.extend_from_slice(&0x0001_0000_u32.to_le_bytes());
+
         for offset in offsets {
             pbp.extend_from_slice(&offset.to_le_bytes());
         }
+
         pbp.extend_from_slice(sfo);
+
         pbp
     }
 

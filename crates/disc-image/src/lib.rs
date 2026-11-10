@@ -38,8 +38,10 @@ impl std::error::Error for Error {}
 
 /// User-data bytes per sector, as addressed by [`DiscImage::read_lba`].
 pub const ISO_SECTOR: usize = 2048;
+
 const RAW_SECTOR: usize = 2352;
 const SUBCHANNEL_SECTOR: usize = 2448;
+
 const SYNC: [u8; 12] = [
     0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00,
 ];
@@ -58,41 +60,49 @@ fn layout_for_mode(mode: &str) -> Result<Layout, Error> {
             data_offset: 24,
             has_user_data: true,
         },
+
         "MODE2/2448" => Layout {
             sector_size: SUBCHANNEL_SECTOR,
             data_offset: 24,
             has_user_data: true,
         },
+
         "MODE1/2352" => Layout {
             sector_size: 2352,
             data_offset: 16,
             has_user_data: true,
         },
+
         "MODE1/2448" => Layout {
             sector_size: SUBCHANNEL_SECTOR,
             data_offset: 16,
             has_user_data: true,
         },
+
         "MODE2/2336" => Layout {
             sector_size: 2336,
             data_offset: 8,
             has_user_data: true,
         },
+
         "MODE1/2336" => Layout {
             sector_size: 2336,
             data_offset: 0,
             has_user_data: true,
         },
+
         "MODE1/2048" | "CDROM/2048" => Layout {
             sector_size: ISO_SECTOR,
             data_offset: 0,
             has_user_data: true,
         },
+
         "AUDIO" => Layout {
             sector_size: RAW_SECTOR,
             data_offset: 0,
             has_user_data: false,
         },
+
         _ => {
             return Err(Error::new(format!("unsupported CUE track mode {mode:?}")));
         }
@@ -117,6 +127,7 @@ fn track_byte_ranges(tracks: &[Track], file_size: u64) -> Result<Vec<TrackByteRa
 
     for (position, track) in tracks.iter().enumerate() {
         let layout = layout_for_mode(&track.mode)?;
+
         let stored_frame = track
             .earliest_index()
             .ok_or_else(|| Error::new(format!("TRACK {:02} has no INDEX", track.number)))?
@@ -133,6 +144,7 @@ fn track_byte_ranges(tracks: &[Track], file_size: u64) -> Result<Vec<TrackByteRa
                     track.number
                 ))
             })?;
+
             stored_start = stored_start
                 .checked_add(
                     frames
@@ -149,12 +161,14 @@ fn track_byte_ranges(tracks: &[Track], file_size: u64) -> Result<Vec<TrackByteRa
             .expect("CUE parser requires INDEX 01")
             .time
             .frames();
+
         let program_frames = program_frame.checked_sub(stored_frame).ok_or_else(|| {
             Error::new(format!(
                 "TRACK {:02} INDEX 01 precedes its stored pregap",
                 track.number
             ))
         })?;
+
         let program_start = stored_start
             .checked_add(
                 program_frames
@@ -169,6 +183,7 @@ fn track_byte_ranges(tracks: &[Track], file_size: u64) -> Result<Vec<TrackByteRa
             program_start,
             end: 0,
         });
+
         previous_frame = stored_frame;
         previous_sector_size = layout.sector_size as u64;
     }
@@ -177,6 +192,7 @@ fn track_byte_ranges(tracks: &[Track], file_size: u64) -> Result<Vec<TrackByteRa
         let end = ranges
             .get(index + 1)
             .map_or(file_size, |next| next.stored_start);
+
         let range = &mut ranges[index];
         let sector_size = range.layout.sector_size as u64;
 
@@ -193,6 +209,7 @@ fn track_byte_ranges(tracks: &[Track], file_size: u64) -> Result<Vec<TrackByteRa
 
         range.end = end;
     }
+
     Ok(ranges)
 }
 
@@ -223,25 +240,32 @@ impl DiscImage {
                     input.display()
                 ))
             })?;
+
             let cue = CueSheet::parse(&bytes).map_err(Error::new)?;
 
             let mut selected = None;
+
             for (media_index, media) in cue.files.iter().enumerate() {
                 for (track_index, track) in media.tracks.iter().enumerate() {
                     let layout = layout_for_mode(&track.mode)?;
+
                     if layout.has_user_data {
                         selected = Some((media_index, track_index, layout));
+
                         break;
                     }
                 }
+
                 if selected.is_some() {
                     break;
                 }
             }
+
             let (media_index, track_index, layout) =
                 selected.ok_or_else(|| Error::new("CUE sheet contains no data TRACK"))?;
 
             let media = &cue.files[media_index];
+
             if !media.file_type.eq_ignore_ascii_case("BINARY") {
                 return Err(Error::new(format!(
                     "unsupported CUE FILE type {:?}; data tracks require BINARY media",
@@ -250,11 +274,13 @@ impl DiscImage {
             }
 
             let image = media.resolve_path(input);
+
             let size = std::fs::metadata(&image)
                 .map_err(|error| Error::new(format!("cannot stat {}: {error}", image.display())))?
                 .len();
 
             let range = track_byte_ranges(&media.tracks, size)?[track_index];
+
             Self::finish(
                 &image,
                 layout,
@@ -262,6 +288,7 @@ impl DiscImage {
             )
         } else {
             let layout = Self::infer_layout(input)?;
+
             Self::finish(input, layout, None)
         }
     }
@@ -277,12 +304,14 @@ impl DiscImage {
                 image_path.display()
             ))
         })?;
+
         let size = file
             .metadata()
             .map_err(|error| Error::new(error.to_string()))?
             .len();
 
         let (data_start, data_bytes) = data_range.unwrap_or((0, size));
+
         let data_end = data_start
             .checked_add(data_bytes)
             .ok_or_else(|| Error::new("disc image byte range overflow"))?;
@@ -308,11 +337,14 @@ impl DiscImage {
         let mut file = File::open(path).map_err(|error| {
             Error::new(format!("cannot open image {}: {error}", path.display()))
         })?;
+
         let size = file
             .metadata()
             .map_err(|error| Error::new(error.to_string()))?
             .len();
+
         let mut head = [0u8; 16];
+
         let read = file
             .read(&mut head)
             .map_err(|error| Error::new(error.to_string()))?;
@@ -321,12 +353,15 @@ impl DiscImage {
             let modes = match head[15] {
                 2 => ["MODE2/2352", "MODE2/2448"],
                 1 => ["MODE1/2352", "MODE1/2448"],
+
                 mode => {
                     return Err(Error::new(format!("unsupported raw sector mode {mode}")));
                 }
             };
+
             for mode in modes {
                 let layout = layout_for_mode(mode)?;
+
                 if size.is_multiple_of(layout.sector_size as u64)
                     && Self::has_iso9660_signature(&mut file, size, layout)?
                 {
@@ -336,14 +371,17 @@ impl DiscImage {
 
             for mode in modes {
                 let layout = layout_for_mode(mode)?;
+
                 if size.is_multiple_of(layout.sector_size as u64) {
                     return Ok(layout);
                 }
             }
+
             return layout_for_mode(modes[0]);
         }
 
         let cooked = layout_for_mode("MODE1/2048")?;
+
         if size.is_multiple_of(cooked.sector_size as u64)
             && Self::has_iso9660_signature(&mut file, size, cooked)?
         {
@@ -352,6 +390,7 @@ impl DiscImage {
 
         for mode in ["MODE2/2336", "MODE1/2336"] {
             let layout = layout_for_mode(mode)?;
+
             if size.is_multiple_of(layout.sector_size as u64)
                 && Self::has_iso9660_signature(&mut file, size, layout)?
             {
@@ -362,16 +401,19 @@ impl DiscImage {
         if size.is_multiple_of(RAW_SECTOR as u64) {
             for mode in ["MODE1/2352", "MODE2/2352"] {
                 let layout = layout_for_mode(mode)?;
+
                 if Self::has_iso9660_signature(&mut file, size, layout)? {
                     return Ok(layout);
                 }
             }
+
             return layout_for_mode("MODE2/2352");
         }
 
         if size.is_multiple_of(ISO_SECTOR as u64) {
             return Ok(cooked);
         }
+
         if size.is_multiple_of(2336) {
             return layout_for_mode("MODE2/2336");
         }
@@ -384,6 +426,7 @@ impl DiscImage {
 
     fn has_iso9660_signature(file: &mut File, size: u64, layout: Layout) -> Result<bool, Error> {
         let offset = 16 * layout.sector_size as u64 + layout.data_offset as u64 + 1;
+
         if offset.checked_add(5).is_none_or(|end| end > size) {
             return Ok(false);
         }
@@ -392,6 +435,7 @@ impl DiscImage {
             .and_then(|_| {
                 let mut signature = [0u8; 5];
                 file.read_exact(&mut signature)?;
+
                 Ok(signature == *b"CD001")
             })
             .map_err(|error| Error::new(format!("cannot probe ISO signature: {error}")))
@@ -414,6 +458,7 @@ impl DiscImage {
         let mut sector = [0u8; ISO_SECTOR];
         self.file.seek(SeekFrom::Start(offset))?;
         self.file.read_exact(&mut sector)?;
+
         Ok(sector)
     }
 
@@ -428,6 +473,7 @@ impl DiscImage {
         F: FnMut(&[u8]),
     {
         let sectors = size.div_ceil(ISO_SECTOR as u64);
+
         if lba
             .checked_add(sectors)
             .is_none_or(|end| end > self.sector_count)

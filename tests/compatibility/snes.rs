@@ -20,6 +20,7 @@ fn rom(header: usize, mode: u8, size: usize) -> Vec<u8> {
     fields[0x1c..0x1e].copy_from_slice(&0xedcbu16.to_le_bytes());
     fields[0x1e..0x20].copy_from_slice(&0x1234u16.to_le_bytes());
     fields[0x3c..0x3e].copy_from_slice(&0x8000u16.to_le_bytes());
+
     bytes
 }
 
@@ -103,6 +104,7 @@ fn snes_known_hashes_cover_mapping_modes_and_copier_headers() {
 
         for image in [raw.path(), copied.path(), copied_bin.path()] {
             check_reference(image, "3", expected);
+
             assert_eq!(
                 game_info(image).unwrap(),
                 GameInfo {
@@ -115,6 +117,7 @@ fn snes_known_hashes_cover_mapping_modes_and_copier_headers() {
                 image.display()
             );
         }
+
         println!("SNES {name}: {expected}");
     }
 }
@@ -136,6 +139,7 @@ fn snes_extension_hints_accept_nonstandard_internal_metadata() {
         for extension in ["sFc", "SmC", "Bs", "fIg", "swC"] {
             let raw = write_bytes(extension, &bytes);
             let copied = write_bytes(extension, &copied);
+
             for image in [raw.path(), copied.path()] {
                 check_reference(image, "0", expected);
                 assert_eq!(generate_hash(image).unwrap(), expected, "{extension}");
@@ -147,6 +151,7 @@ fn snes_extension_hints_accept_nonstandard_internal_metadata() {
 #[test]
 fn snes_extension_hints_follow_the_resolved_playlist_entry() {
     let image = write_bytes("SFC", &[0; 64 * 1024]);
+
     let playlist = write_bytes(
         "M3U",
         format!("{}\n", image.path().file_name().unwrap().to_str().unwrap()).as_bytes(),
@@ -155,6 +160,7 @@ fn snes_extension_hints_follow_the_resolved_playlist_entry() {
     let expected = "fcd6bcb56c1689fcef28b57c22475bad";
 
     check_reference(playlist.path(), "0", expected);
+
     assert_eq!(
         game_info(playlist.path()).unwrap(),
         GameInfo {
@@ -227,6 +233,7 @@ fn snes_explicit_selection_handles_signatureless_roms_and_exact_header_boundary(
         assert!(generate_hash(image.path()).is_err());
 
         check_reference(image.path(), "3", expected);
+
         assert_eq!(
             generate_hash_with_platform(image.path(), "snes".parse().unwrap()).unwrap(),
             expected
@@ -244,11 +251,13 @@ fn snes_caps_input_before_deciding_whether_to_skip_a_copier_header() {
         .unwrap()
         .set_len(limit + 512)
         .unwrap();
+
     image.overwrite(limit, &[0x69; 512]);
 
     let expected = "acec3ff6b03e974748ba9f549521be68";
 
     check_reference(image.path(), "3", expected);
+
     assert_eq!(
         generate_hash_with_platform(image.path(), "snes".parse().unwrap()).unwrap(),
         expected
@@ -258,6 +267,7 @@ fn snes_caps_input_before_deciding_whether_to_skip_a_copier_header() {
 #[test]
 fn snes_rejects_missing_rom_payload_and_does_not_override_pbp_media() {
     let platform = "snes".parse().unwrap();
+
     for bytes in [b"".as_slice(), &[0x42; 512], b"\0PBPnot a SNES cartridge"] {
         let image = write_bytes("sfc", bytes);
         assert!(generate_hash_with_platform(image.path(), platform).is_err());

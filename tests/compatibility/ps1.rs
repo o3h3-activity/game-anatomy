@@ -12,12 +12,14 @@ fn psx_executable(
     executable[0x1c..0x20].copy_from_slice(&declared_body_size.to_le_bytes());
 
     executable.extend(vec![trailing_byte; trailing_size]);
+
     executable
 }
 
 fn non_psx_executable() -> Vec<u8> {
     let mut executable = vec![b'J'; 5 * 2048 + 311];
     executable[..8].copy_from_slice(b"JAPAN-EX");
+
     executable
 }
 

@@ -8,6 +8,7 @@ use game_anatomy::{GameInfo, Platform, game_info, game_info_with_platform, gener
 fn header(magic: &[u8; 4]) -> [u8; 16] {
     let mut bytes = [0; 16];
     bytes[..4].copy_from_slice(magic);
+
     bytes
 }
 
@@ -122,6 +123,7 @@ fn nes_caps_input_before_removing_the_header() {
             .unwrap()
             .set_len(limit + 17)
             .unwrap();
+
         image.overwrite(limit, &[0x69; 17]);
         check_hash(image.path(), expected);
     }
@@ -130,6 +132,7 @@ fn nes_caps_input_before_removing_the_header() {
 #[test]
 fn nes_selection_follows_playlists_and_does_not_override_explicit_platforms() {
     let image = write_bytes("NES", &[b'a'; 8192]);
+
     let playlist = write_bytes(
         "m3u",
         format!("# first game\n{}\nignored.nes\n", image.path().display()).as_bytes(),

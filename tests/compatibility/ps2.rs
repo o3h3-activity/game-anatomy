@@ -3,6 +3,7 @@ use crate::common::IsoFile;
 
 fn elf_payload(length: usize, seed: u8) -> Vec<u8> {
     let mut payload = vec![0; length];
+
     for (index, byte) in payload.iter_mut().enumerate() {
         *byte = (index as u8)
             .wrapping_mul(37)
@@ -11,6 +12,7 @@ fn elf_payload(length: usize, seed: u8) -> Vec<u8> {
     }
 
     payload[..4].copy_from_slice(b"\x7fELF");
+
     payload
 }
 

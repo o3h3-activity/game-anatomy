@@ -12,7 +12,8 @@ cargo run --release -- "game.iso"
 ```
 
 Prints the lowercase MD5. Errors go to stderr with a nonzero exit status.
-Accepts ISO, BIN, CUE, MDF, PSP PBP, SNES ROMs, and NES/Famicom `.nes`/`.fds` files.
+Accepts ISO, BIN, CUE, MDF, PSP PBP, SNES ROMs, NES/Famicom `.nes`/`.fds` files,
+Nintendo DS `.nds` ROMs, and generic `.img` images.
 For MDS/MDF pairs, pass the MDF.
 
 ## Python
@@ -41,6 +42,7 @@ info = generate_hash("game.iso")  # also accepts pathlib.Path
 Serial text is returned without normalization, or `None` when unavailable.
 Hashing failures raise `RuntimeError`. No RetroAchievements account or game
 lookup is performed; the platform ID is a console ID, not a game ID.
+Generic `.img` images report platform `"unknown"`, serial `None`, and console ID 0.
 
 ## Rust
 
@@ -49,9 +51,9 @@ lookup is performed; the platform ID is a console ID, not a game ID.
 
 ## Platforms compatibility TODO
 
-4567 of 12194 games with achievements are supported:
+5255 of 12194 games with achievements are supported:
 ```text
-███████▌░░░░░░░░░░░░ 37.5%
+████████▋░░░░░░░░░░░ 43.1%
 ```
 
 | TODO | Platform (RA ID) | Games with achievements |
@@ -61,7 +63,7 @@ lookup is performed; the platform ID is a console ID, not a game ID.
 | [x] | PlayStation 2 (21) | [961](https://retroachievements.org/system/21-playstation-2/games) |
 | [x] | PlayStation (12) | [919](https://retroachievements.org/system/12-playstation/games) |
 | [ ] | Game Boy Advance (5) | [782](https://retroachievements.org/system/5-game-boy-advance/games) |
-| [ ] | Nintendo DS (18) | [688](https://retroachievements.org/system/18-nintendo-ds/games) |
+| [x] | Nintendo DS (18) | [688](https://retroachievements.org/system/18-nintendo-ds/games) |
 | [ ] | Mega Drive / Genesis (1) | [617](https://retroachievements.org/system/1-genesis-mega-drive/games) |
 | [ ] | Arcade (27) | [543](https://retroachievements.org/system/27-arcade/games) |
 | [ ] | Nintendo 64 (2) | [517](https://retroachievements.org/system/2-nintendo-64/games) |
