@@ -1,17 +1,48 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use game_anatomy::generate_hash;
+use game_anatomy::{Platform, generate_hash, generate_hash_with_platform};
 
-const USAGE: &str = "Usage: game-anatomy <path>\n\nAuto-detects PlayStation, PlayStation 2, or PSP media and prints only the\nRetroAchievements-compatible MD5.";
+const USAGE: &str = "Usage: game-anatomy [--platform ps1|ps2|psp] [--] <path>\n\nAuto-detects supported media from contents unless a platform is selected.\nExplicit selection chooses a hasher; it does not enable unsupported ROMs or ZIPs.\nPrints only the RetroAchievements-compatible MD5.";
 
 fn run() -> Result<(), String> {
     let mut args = std::env::args_os().skip(1);
-    let path = PathBuf::from(args.next().ok_or(USAGE)?);
-    if args.next().is_some() {
-        return Err("expected exactly one input path".into());
+    let mut path = None;
+    let mut platform = None;
+    let mut options = true;
+    while let Some(arg) = args.next() {
+        if options && arg == "--" {
+            options = false;
+        } else if options && (arg == "--help" || arg == "-h") {
+            println!("{USAGE}");
+            return Ok(());
+        } else if options && arg == "--platform" {
+            if platform.is_some() {
+                return Err("--platform may only be supplied once".into());
+            }
+            let value = args.next().ok_or("--platform requires ps1, ps2, or psp")?;
+            platform = Some(
+                value
+                    .to_str()
+                    .ok_or("platform must be valid UTF-8")?
+                    .parse::<Platform>()
+                    .map_err(|error| error.to_string())?,
+            );
+        } else if options && arg.to_str().is_some_and(|arg| arg.starts_with('-')) {
+            return Err(format!(
+                "unknown option {:?}; use -- before a path starting with '-'",
+                arg
+            ));
+        } else if path.replace(PathBuf::from(arg)).is_some() {
+            return Err("expected exactly one input path".into());
+        }
     }
-    let md5 = generate_hash(&path).map_err(|error| error.to_string())?;
+    let path = path.ok_or(USAGE)?;
+    let md5 = match platform {
+        Some(platform) => generate_hash_with_platform(&path, platform),
+        None => generate_hash(&path),
+    }
+    .map_err(|error| error.to_string())?;
     println!("{md5}");
     Ok(())
 }

@@ -2,7 +2,10 @@ mod common;
 mod compatibility;
 
 use common::{IsoFile, write_bytes, write_iso, write_mode2_2448_iso};
-use game_anatomy::{GameInfo, game_info, generate_hash};
+use game_anatomy::{
+    GameInfo, Platform, game_info, game_info_with_platform, generate_hash,
+    generate_hash_with_platform,
+};
 
 fn ps1_executable() -> Vec<u8> {
     let mut executable = vec![0; 2048];
@@ -147,6 +150,72 @@ fn missing_psp_file_and_ambiguous_console_evidence_emit_no_hash() {
     files.push(IsoFile::new("PSX.EXE", ps1_executable()));
     let ambiguous = write_iso(files);
     assert!(generate_hash(ambiguous.path()).is_err());
+}
+
+#[test]
+fn explicit_platform_resolves_ambiguous_content_and_playlist_selection() {
+    let mut files = ps2_files();
+    files.push(IsoFile::new("PSX.EXE", ps1_executable()));
+    let iso = write_iso(files);
+    let playlist = write_bytes("m3u", format!("{}\n", iso.path().display()).as_bytes());
+    assert!(generate_hash(playlist.path()).is_err());
+    for path in [iso.path(), playlist.path()] {
+        let ps1 = game_info_with_platform(path, Platform::PlayStation).unwrap();
+        assert_eq!(ps1.platform, "ps1");
+        assert_eq!(ps1.retroachievements_platform_id, 12);
+        assert_eq!(ps1.serial, None);
+        assert_eq!(ps1.identity_md5, "501f5882147cac7900455053a479b219");
+        let ps2 = game_info_with_platform(path, Platform::PlayStation2).unwrap();
+        assert_eq!(ps2.platform, "ps2");
+        assert_eq!(ps2.retroachievements_platform_id, 21);
+        assert_eq!(ps2.serial.as_deref(), Some("SLUS_999.99"));
+        assert_eq!(ps2.identity_md5, "9745cd29905510c2ea5f801075753cf8");
+    }
+}
+
+#[test]
+fn explicit_platform_can_hash_content_without_detection_evidence() {
+    let iso = write_iso(vec![IsoFile::new("PSX.EXE", vec![0; 2048])]);
+    assert!(generate_hash(iso.path()).is_err());
+    assert_eq!(
+        generate_hash_with_platform(iso.path(), Platform::PlayStation).unwrap(),
+        "f93dd97b336945e7a56273a31b12fb0f"
+    );
+}
+
+#[test]
+fn ambiguous_extensions_do_not_choose_a_platform_or_block_content_detection() {
+    let iso = write_iso(ps2_files());
+    let contents = std::fs::read(iso.path()).unwrap();
+    for extension in ["bin", "rom", "zip"] {
+        let unknown = write_bytes(extension, &[0; 2048]);
+        assert!(generate_hash(unknown.path()).is_err());
+        let known = write_bytes(extension, &contents);
+        assert_eq!(
+            generate_hash(known.path()).unwrap(),
+            "9745cd29905510c2ea5f801075753cf8"
+        );
+    }
+    let archive = write_bytes("zip", b"PK\x03\x04not a supported game container");
+    assert!(generate_hash(archive.path()).is_err());
+}
+
+#[test]
+fn explicit_platform_never_falls_back_or_skips_selected_content_errors() {
+    let mut bytes = vec![b'B'; 1024];
+    bytes[..4].copy_from_slice(b"\0PBP");
+    let pbp = write_bytes("rom", &bytes);
+    assert!(generate_hash_with_platform(pbp.path(), Platform::PlayStation).is_err());
+    assert_eq!(
+        generate_hash_with_platform(pbp.path(), Platform::PlayStationPortable).unwrap(),
+        "67c125036bf47ede8ce642c05f304fb0"
+    );
+    let ps2 = write_iso(ps2_files());
+    assert!(generate_hash_with_platform(ps2.path(), Platform::PlayStation).is_err());
+    ps2.truncate_file("SLUS_999.99", 2047);
+    assert!(generate_hash_with_platform(ps2.path(), Platform::PlayStation2).is_err());
+    let rom = write_bytes("rom", &[0; 2048]);
+    assert!(generate_hash_with_platform(rom.path(), Platform::PlayStation2).is_err());
 }
 
 #[test]

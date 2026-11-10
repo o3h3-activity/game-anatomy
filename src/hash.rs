@@ -11,7 +11,7 @@ use disc_image::DiscImage;
 use iso9660::{DirEntry, ISO_SECTOR, SectorSource, read_root};
 use md5::{Digest, Md5};
 
-use crate::{GameInfo, HashError, serial};
+use crate::{GameInfo, HashError, Platform, serial};
 
 const MAX_INPUT_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -34,12 +34,6 @@ impl SectorSource for DiscSectors {
 
 type TargetedIso<'a> = iso9660::TargetedIso<'a, DiscSectors>;
 
-enum Platform {
-    PlayStation,
-    PlayStation2,
-    PlayStationPortable,
-}
-
 impl Platform {
     fn info(self, identity_md5: String, serial: Option<String>) -> GameInfo {
         let (platform, retroachievements_platform_id) = match self {
@@ -56,18 +50,25 @@ impl Platform {
     }
 }
 
-pub(crate) fn generate_hash(input: &Path) -> Result<String, HashError> {
-    Ok(inspect(input, false)?.identity_md5)
+pub(crate) fn generate_hash(input: &Path, platform: Option<Platform>) -> Result<String, HashError> {
+    Ok(inspect(input, false, platform)?.identity_md5)
 }
 
-pub(crate) fn game_info(input: &Path) -> Result<GameInfo, HashError> {
-    inspect(input, true)
+pub(crate) fn game_info(input: &Path, platform: Option<Platform>) -> Result<GameInfo, HashError> {
+    inspect(input, true, platform)
 }
 
-fn inspect(input: &Path, include_serial: bool) -> Result<GameInfo, HashError> {
+fn inspect(
+    input: &Path,
+    include_serial: bool,
+    platform: Option<Platform>,
+) -> Result<GameInfo, HashError> {
     let input = resolve_playlists(input)?;
     let input = input.as_ref();
     if probe_pbp(input)? {
+        if platform.is_some_and(|platform| platform != Platform::PlayStationPortable) {
+            return unavailable("PBP media requires platform psp");
+        }
         let identity_md5 = hash_pbp(input)?;
         let serial = include_serial.then(|| serial::pbp_serial(input)).flatten();
         return Ok(Platform::PlayStationPortable.info(identity_md5, serial));
@@ -80,7 +81,10 @@ fn inspect(input: &Path, include_serial: bool) -> Result<GameInfo, HashError> {
         return unavailable("optical input has no ISO 9660 filesystem");
     };
     let mut iso = TargetedIso::new(&mut disc, root);
-    let platform = detect_platform(&mut iso)?;
+    let platform = match platform {
+        Some(platform) => platform,
+        None => detect_platform(&mut iso)?,
+    };
     let (identity_md5, serial) = match platform {
         Platform::PlayStation => hash_ps1(&mut iso, include_serial)?,
         Platform::PlayStation2 => hash_ps2(&mut iso, include_serial)?,
@@ -203,9 +207,11 @@ fn detect_platform(iso: &mut TargetedIso<'_>) -> Result<Platform, HashError> {
         (true, false) => Ok(Platform::PlayStation),
         (false, true) => Ok(Platform::PlayStation2),
         (true, true) => Err(HashError::new(
-            "platform evidence is ambiguous across PlayStation and PlayStation 2",
+            "platform evidence is ambiguous across PlayStation and PlayStation 2; select a platform explicitly",
         )),
-        (false, false) => unavailable("platform is unknown"),
+        (false, false) => {
+            unavailable("platform is unknown; select a supported platform explicitly")
+        }
     }
 }
 

@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use pyo3::exceptions::PyRuntimeError;
+use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
@@ -8,10 +8,20 @@ use pyo3::types::PyDict;
 ///
 /// Accepts str or os.PathLike paths. Serial is None when unavailable. Releases
 /// the GIL while reading media. Hashing failures raise RuntimeError.
+/// platform=None auto-detects from contents; "ps1", "ps2", or "psp" explicitly
+/// selects a hasher without detection or fallback. Invalid selectors raise ValueError.
 #[pyfunction]
-fn generate_hash(py: Python<'_>, path: PathBuf) -> PyResult<Py<PyDict>> {
+#[pyo3(signature = (path, *, platform=None))]
+fn generate_hash(py: Python<'_>, path: PathBuf, platform: Option<&str>) -> PyResult<Py<PyDict>> {
+    let platform = platform
+        .map(str::parse::<::game_anatomy::Platform>)
+        .transpose()
+        .map_err(|error| PyValueError::new_err(error.to_string()))?;
     let info = py
-        .detach(move || ::game_anatomy::game_info(&path))
+        .detach(move || match platform {
+            Some(platform) => ::game_anatomy::game_info_with_platform(&path, platform),
+            None => ::game_anatomy::game_info(&path),
+        })
         .map_err(|error| PyRuntimeError::new_err(error.to_string()))?;
     let result = PyDict::new(py);
     result.set_item("platform", info.platform)?;
