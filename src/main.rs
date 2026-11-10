@@ -10,16 +10,19 @@ fn run() -> Result<(), String> {
     let mut path = None;
     let mut platform = None;
     let mut options = true;
+
     while let Some(arg) = args.next() {
         if options && arg == "--" {
             options = false;
         } else if options && (arg == "--help" || arg == "-h") {
             println!("{USAGE}");
+
             return Ok(());
         } else if options && arg == "--platform" {
             if platform.is_some() {
                 return Err("--platform may only be supplied once".into());
             }
+
             let value = args
                 .next()
                 .ok_or("--platform requires ps1, ps2, psp, snes, or nes")?;
@@ -39,13 +42,17 @@ fn run() -> Result<(), String> {
             return Err("expected exactly one input path".into());
         }
     }
+
     let path = path.ok_or(USAGE)?;
+
     let md5 = match platform {
         Some(platform) => generate_hash_with_platform(&path, platform),
         None => generate_hash(&path),
     }
     .map_err(|error| error.to_string())?;
+
     println!("{md5}");
+
     Ok(())
 }
 
@@ -54,6 +61,7 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("game-anatomy: {error}");
+
             ExitCode::FAILURE
         }
     }

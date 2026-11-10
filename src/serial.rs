@@ -73,12 +73,14 @@ pub(crate) fn sfo_serial(data: &[u8]) -> Option<String> {
 pub(crate) fn pbp_serial(path: &Path) -> Option<String> {
     let mut file = File::open(path).ok()?;
     let file_length = file.metadata().ok()?.len();
+
     if file_length < PBP_HEADER_SIZE as u64 {
         return None;
     }
 
     let mut header = [0; PBP_HEADER_SIZE];
     file.read_exact(&mut header).ok()?;
+
     if header.get(..4)? != b"\0PBP" {
         return None;
     }
@@ -108,16 +110,19 @@ pub(crate) fn pbp_serial(path: &Path) -> Option<String> {
 
 fn read_u16(data: &[u8], offset: usize) -> Option<u16> {
     let bytes: [u8; 2] = data.get(offset..offset.checked_add(2)?)?.try_into().ok()?;
+
     Some(u16::from_le_bytes(bytes))
 }
 
 fn read_u32(data: &[u8], offset: usize) -> Option<u32> {
     let bytes: [u8; 4] = data.get(offset..offset.checked_add(4)?)?.try_into().ok()?;
+
     Some(u32::from_le_bytes(bytes))
 }
 
 fn nul_terminated(data: &[u8]) -> Option<&[u8]> {
     let end = data.iter().position(|&byte| byte == 0)?;
+
     Some(&data[..end])
 }
 
@@ -199,6 +204,7 @@ mod tests {
         let key_table_offset = 36_u32;
         let value_table_offset = 44_u32;
         let value_length = disc_id.len() as u32 + 1;
+
         let mut sfo = Vec::new();
         sfo.extend_from_slice(b"\0PSF");
         sfo.extend_from_slice(&0x0000_0101_u32.to_le_bytes());
@@ -228,6 +234,7 @@ mod tests {
             sfo_end,
             sfo_end,
         ]);
+
         let mut pbp = Vec::with_capacity(PBP_HEADER_SIZE + sfo.len());
         pbp.extend_from_slice(b"\0PBP");
         pbp.extend_from_slice(&0x0001_0000_u32.to_le_bytes());
@@ -240,6 +247,7 @@ mod tests {
 
     fn temporary_path(label: &str) -> std::path::PathBuf {
         let counter = TEMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
+
         std::env::temp_dir().join(format!(
             "game-anatomy-serial-{label}-{}-{counter}.pbp",
             std::process::id()

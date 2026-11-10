@@ -10,6 +10,7 @@ fn psx_executable(
     let mut executable = vec![body_byte; 2048 + declared_body_size as usize];
     executable[..8].copy_from_slice(b"PS-X EXE");
     executable[0x1c..0x20].copy_from_slice(&declared_body_size.to_le_bytes());
+
     executable.extend(vec![trailing_byte; trailing_size]);
     executable
 }

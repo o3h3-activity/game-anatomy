@@ -97,6 +97,7 @@ fn layout_for_mode(mode: &str) -> Result<Layout, Error> {
             return Err(Error::new(format!("unsupported CUE track mode {mode:?}")));
         }
     };
+
     Ok(layout)
 }
 
@@ -120,6 +121,7 @@ fn track_byte_ranges(tracks: &[Track], file_size: u64) -> Result<Vec<TrackByteRa
             .earliest_index()
             .ok_or_else(|| Error::new(format!("TRACK {:02} has no INDEX", track.number)))?
             .frames();
+
         if position == 0 {
             stored_start = stored_frame
                 .checked_mul(layout.sector_size as u64)
@@ -139,6 +141,7 @@ fn track_byte_ranges(tracks: &[Track], file_size: u64) -> Result<Vec<TrackByteRa
                 )
                 .ok_or_else(|| Error::new("CUE track offset overflow"))?;
         }
+
         let program_frame = track
             .indices
             .iter()
@@ -159,6 +162,7 @@ fn track_byte_ranges(tracks: &[Track], file_size: u64) -> Result<Vec<TrackByteRa
                     .ok_or_else(|| Error::new("CUE track offset overflow"))?,
             )
             .ok_or_else(|| Error::new("CUE track offset overflow"))?;
+
         ranges.push(TrackByteRange {
             layout,
             stored_start,
@@ -175,6 +179,7 @@ fn track_byte_ranges(tracks: &[Track], file_size: u64) -> Result<Vec<TrackByteRa
             .map_or(file_size, |next| next.stored_start);
         let range = &mut ranges[index];
         let sector_size = range.layout.sector_size as u64;
+
         if range.stored_start > range.program_start
             || range.program_start > end
             || end > file_size
@@ -185,6 +190,7 @@ fn track_byte_ranges(tracks: &[Track], file_size: u64) -> Result<Vec<TrackByteRa
                 tracks[index].number, range.stored_start
             )));
         }
+
         range.end = end;
     }
     Ok(ranges)
@@ -218,6 +224,7 @@ impl DiscImage {
                 ))
             })?;
             let cue = CueSheet::parse(&bytes).map_err(Error::new)?;
+
             let mut selected = None;
             for (media_index, media) in cue.files.iter().enumerate() {
                 for (track_index, track) in media.tracks.iter().enumerate() {
@@ -233,6 +240,7 @@ impl DiscImage {
             }
             let (media_index, track_index, layout) =
                 selected.ok_or_else(|| Error::new("CUE sheet contains no data TRACK"))?;
+
             let media = &cue.files[media_index];
             if !media.file_type.eq_ignore_ascii_case("BINARY") {
                 return Err(Error::new(format!(
@@ -240,10 +248,12 @@ impl DiscImage {
                     media.file_type
                 )));
             }
+
             let image = media.resolve_path(input);
             let size = std::fs::metadata(&image)
                 .map_err(|error| Error::new(format!("cannot stat {}: {error}", image.display())))?
                 .len();
+
             let range = track_byte_ranges(&media.tracks, size)?[track_index];
             Self::finish(
                 &image,
@@ -271,10 +281,12 @@ impl DiscImage {
             .metadata()
             .map_err(|error| Error::new(error.to_string()))?
             .len();
+
         let (data_start, data_bytes) = data_range.unwrap_or((0, size));
         let data_end = data_start
             .checked_add(data_bytes)
             .ok_or_else(|| Error::new("disc image byte range overflow"))?;
+
         if data_end > size || !data_bytes.is_multiple_of(layout.sector_size as u64) {
             return Err(Error::new(format!(
                 "{} has a truncated or misaligned {}-byte sector range",
@@ -282,6 +294,7 @@ impl DiscImage {
                 layout.sector_size
             )));
         }
+
         Ok(Self {
             image_path: image_path.to_path_buf(),
             layout,
@@ -303,6 +316,7 @@ impl DiscImage {
         let read = file
             .read(&mut head)
             .map_err(|error| Error::new(error.to_string()))?;
+
         if read >= head.len() && head[..12] == SYNC {
             let modes = match head[15] {
                 2 => ["MODE2/2352", "MODE2/2448"],
@@ -319,6 +333,7 @@ impl DiscImage {
                     return Ok(layout);
                 }
             }
+
             for mode in modes {
                 let layout = layout_for_mode(mode)?;
                 if size.is_multiple_of(layout.sector_size as u64) {
@@ -334,6 +349,7 @@ impl DiscImage {
         {
             return Ok(cooked);
         }
+
         for mode in ["MODE2/2336", "MODE1/2336"] {
             let layout = layout_for_mode(mode)?;
             if size.is_multiple_of(layout.sector_size as u64)
@@ -342,6 +358,7 @@ impl DiscImage {
                 return Ok(layout);
             }
         }
+
         if size.is_multiple_of(RAW_SECTOR as u64) {
             for mode in ["MODE1/2352", "MODE2/2352"] {
                 let layout = layout_for_mode(mode)?;
@@ -351,12 +368,14 @@ impl DiscImage {
             }
             return layout_for_mode("MODE2/2352");
         }
+
         if size.is_multiple_of(ISO_SECTOR as u64) {
             return Ok(cooked);
         }
         if size.is_multiple_of(2336) {
             return layout_for_mode("MODE2/2336");
         }
+
         Err(Error::new(format!(
             "{} is not a recognizable disc image",
             path.display()
@@ -368,6 +387,7 @@ impl DiscImage {
         if offset.checked_add(5).is_none_or(|end| end > size) {
             return Ok(false);
         }
+
         file.seek(SeekFrom::Start(offset))
             .and_then(|_| {
                 let mut signature = [0u8; 5];
@@ -389,6 +409,7 @@ impl DiscImage {
                 format!("LBA {lba} is outside {}", self.image_path.display()),
             ));
         }
+
         let offset = self.byte_offset(lba, "LBA")?;
         let mut sector = [0u8; ISO_SECTOR];
         self.file.seek(SeekFrom::Start(offset))?;
@@ -416,10 +437,12 @@ impl DiscImage {
                 "extent exceeds the selected data track",
             ));
         }
+
         let mut sector = [0u8; ISO_SECTOR];
         let mut remaining = size;
         let mut current_lba = lba;
         let mut streamed = 0;
+
         while remaining > 0 {
             let offset = self.byte_offset(current_lba, "extent")?;
             self.file.seek(SeekFrom::Start(offset))?;
@@ -430,6 +453,7 @@ impl DiscImage {
             streamed += take as u64;
             current_lba += 1;
         }
+
         Ok(streamed)
     }
 

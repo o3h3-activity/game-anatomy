@@ -111,12 +111,16 @@ impl From<String> for HashError {
 pub enum Platform {
     /// PlayStation (RetroAchievements console ID 12).
     PlayStation,
+
     /// PlayStation 2 (RetroAchievements console ID 21).
     PlayStation2,
+
     /// PlayStation Portable (RetroAchievements console ID 41).
     PlayStationPortable,
+
     /// Super Nintendo / Super Famicom (RetroAchievements console ID 3).
     SuperNintendo,
+
     /// Nintendo Entertainment System / Famicom (RetroAchievements console ID 7).
     NintendoEntertainmentSystem,
 }
@@ -143,11 +147,14 @@ impl std::str::FromStr for Platform {
 pub struct GameInfo {
     /// Platform slug: `ps1`, `ps2`, `psp`, `snes`, or `nes`.
     pub platform: &'static str,
+
     /// Raw boot filename or PSP `DISC_ID` text, without normalization.
     /// Always `None` for SNES and NES cartridge ROMs.
     pub serial: Option<String>,
+
     /// Lowercase, 32-character MD5 of the platform-selected identity content.
     pub identity_md5: String,
+
     /// RetroAchievements console ID: PS1 = 12, PS2 = 21, PSP = 41, SNES = 3, NES = 7.
     pub retroachievements_platform_id: u32,
 }

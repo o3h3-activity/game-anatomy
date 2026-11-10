@@ -60,8 +60,10 @@ fn missing_boot_targets_are_not_replaced_by_decoys() {
             ],
         ),
     ];
+
     for (name, console_id, files) in cases {
         let iso = write_iso(files);
+
         if let Some(reference) = &reference {
             let result = Command::new(reference)
                 .arg(console_id.to_string())
@@ -78,6 +80,7 @@ fn missing_boot_targets_are_not_replaced_by_decoys() {
                 "{name}: reference must emit no hash"
             );
         }
+
         assert!(game_info(iso.path()).is_err(), "{name}: must reject");
     }
 }
@@ -107,21 +110,25 @@ fn check_reference(path: &Path, console_id: &str, expected: &str) {
 
 fn check_cases(cases: Vec<Case>) {
     let reference = std::env::var_os("RCHEEVOS_REFERENCE");
+
     for mut case in cases {
         let iso = write_iso(std::mem::take(&mut case.files));
         check_image(&case, "ISO", iso.path(), reference.as_deref());
+
         if case.console_id != 41 {
             let cooked = std::fs::read(iso.path()).expect("read cooked fixture");
             for mode in [1, 2] {
                 check_cd_layouts(&case, &cooked, mode, reference.as_deref());
             }
         }
+
         println!("{}: {}", case.name, case.expected);
     }
 }
 
 fn check_image(case: &Case, layout: &str, image: &Path, reference: Option<&std::ffi::OsStr>) {
     let context = format!("{} / {layout}", case.name);
+
     if let Some(reference) = reference {
         // Upstream's explicit PSP hasher bypasses playlist resolution; its
         // auto-detection iterator resolves M3U before selecting the PSP hasher.
@@ -152,6 +159,7 @@ fn check_image(case: &Case, layout: &str, image: &Path, reference: Option<&std::
             "{context}: pinned reference vs known hash"
         );
     }
+
     let info = game_info(image).unwrap_or_else(|error| panic!("{context}: {error}"));
     assert_eq!(info.identity_md5, case.expected, "{context}: known hash");
     assert_eq!(
@@ -164,6 +172,7 @@ fn check_image(case: &Case, layout: &str, image: &Path, reference: Option<&std::
 fn raw_sectors(cooked: &[u8], mode: u8) -> Vec<u8> {
     let mut raw = vec![0; cooked.len() / 2048 * 2352];
     let offset = if mode == 1 { 16 } else { 24 };
+
     for (index, payload) in cooked.as_chunks::<2048>().0.iter().enumerate() {
         let sector = &mut raw[index * 2352..(index + 1) * 2352];
         sector[1..11].fill(0xff);
@@ -199,6 +208,7 @@ fn check_cd_layouts(case: &Case, cooked: &[u8], mode: u8, reference: Option<&std
     // Track 1 contains data; the following audio track has both a stored
     // INDEX 00 pregap and program area. Neither contributes to the hash.
     let frames = cooked.len() / 2048;
+
     let mut combined = raw.clone();
     combined.extend_from_slice(&vec![0xa7; 160 * 2352]);
     let mixed = write_bytes("bin", &combined);
@@ -229,6 +239,7 @@ fn check_cd_layouts(case: &Case, cooked: &[u8], mode: u8, reference: Option<&std
         "bin",
         &raw_sectors(&std::fs::read(decoy.path()).unwrap(), mode),
     );
+
     let cue = write_bytes(
         "cue",
         format!(

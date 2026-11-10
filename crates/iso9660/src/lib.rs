@@ -53,6 +53,7 @@ fn le32(bytes: &[u8]) -> u32 {
 pub fn read_root<S: SectorSource>(disc: &mut S) -> Result<Option<DirEntry>, String> {
     let mut root = None;
     let mut found_descriptor = false;
+
     for lba in 16..80 {
         let sector = disc
             .read_lba(lba)
@@ -60,6 +61,7 @@ pub fn read_root<S: SectorSource>(disc: &mut S) -> Result<Option<DirEntry>, Stri
         if &sector[1..6] != b"CD001" {
             break;
         }
+
         found_descriptor = true;
         match sector[0] {
             1 => {
@@ -72,9 +74,11 @@ pub fn read_root<S: SectorSource>(disc: &mut S) -> Result<Option<DirEntry>, Stri
             _ => {}
         }
     }
+
     if !found_descriptor {
         return Err("no ISO 9660 volume descriptors found at sector 16".into());
     }
+
     Ok(root)
 }
 
@@ -85,6 +89,7 @@ fn parse_primary_root(sector: &[u8; ISO_SECTOR]) -> Result<DirEntry, String> {
             "PVD root directory record has length {root_len}, expected 34"
         ));
     }
+
     parse_dir_record(&sector[156..156 + root_len])
 }
 
@@ -138,12 +143,15 @@ impl DirEntry {
                 ),
             ));
         }
+
         let mut remaining = size;
         let mut streamed = 0;
+
         for extent in &self.extents {
             if remaining == 0 {
                 break;
             }
+
             let take = remaining.min(u64::from(extent.size));
             if extent.file_unit_size == 0 {
                 if extent.interleave_gap != 0 {
@@ -152,6 +160,7 @@ impl DirEntry {
                         format!("{} has an interleave gap without a file unit", self.name),
                     ));
                 }
+
                 disc.stream_extent(u64::from(extent.lba), take, |bytes| feed(bytes))?;
             } else {
                 let unit_bytes = u64::from(extent.file_unit_size) * ISO_SECTOR as u64;
@@ -169,15 +178,18 @@ impl DirEntry {
                     }
                 }
             }
+
             remaining -= take;
             streamed += take;
         }
+
         if remaining != 0 {
             return Err(io::Error::new(
                 io::ErrorKind::UnexpectedEof,
                 format!("{} is missing {remaining} declared bytes", self.name),
             ));
         }
+
         Ok(streamed)
     }
 
@@ -193,6 +205,7 @@ impl DirEntry {
                 format!("refusing to buffer a {size}-byte ISO extent"),
             ));
         }
+
         let mut bytes = Vec::with_capacity(size as usize);
         self.stream(disc, size, |chunk| bytes.extend_from_slice(chunk))?;
         Ok(bytes)
@@ -206,20 +219,24 @@ fn parse_dir_record(record: &[u8]) -> Result<DirEntry, String> {
             record.len()
         ));
     }
+
     let name_len = usize::from(record[32]);
     if 33 + name_len > record.len() {
         return Err("directory record name overruns record".into());
     }
+
     let name = match name_len {
         0 => String::new(),
         1 if record[33] == 0x00 => String::from("."),
         1 if record[33] == 0x01 => String::from(".."),
         _ => String::from_utf8_lossy(&record[33..33 + name_len]).to_string(),
     };
+
     let extent_lba = le32(&record[2..6]);
     let lba = extent_lba
         .checked_add(u32::from(record[1]))
         .ok_or_else(|| format!("extended-attribute LBA overflow for {name}"))?;
+
     let extent_size = le32(&record[10..14]);
     Ok(DirEntry {
         name,
@@ -242,25 +259,31 @@ fn read_dir_extent<S: SectorSource>(
     let bytes = directory
         .read(disc, directory.size)
         .map_err(|error| error.to_string())?;
+
     let mut entries: Vec<DirEntry> = Vec::new();
     let mut position = 0;
+
     while position < bytes.len() {
         let len = usize::from(bytes[position]);
         if len == 0 {
             position = (position / ISO_SECTOR + 1) * ISO_SECTOR;
             continue;
         }
+
         if position % ISO_SECTOR + len > ISO_SECTOR || position + len > bytes.len() {
             return Err(format!(
                 "malformed directory record @offset {position} (len {len})"
             ));
         }
+
         if *parsed_records >= MAX_PARSED_DIRECTORY_RECORDS {
             return Err(format!(
                 "ISO directory records exceed {MAX_PARSED_DIRECTORY_RECORDS}"
             ));
         }
+
         *parsed_records += 1;
+
         let entry = parse_dir_record(&bytes[position..position + len])?;
         if let Some(last) = entries.last_mut()
             && last.flags & 0x80 != 0
@@ -280,15 +303,18 @@ fn read_dir_extent<S: SectorSource>(
             position += len;
             continue;
         }
+
         entries.push(entry);
         position += len;
     }
+
     if entries.last().is_some_and(|entry| entry.flags & 0x80 != 0) {
         return Err(format!(
             "multi-extent file {} ends without a final extent",
             entries.last().expect("last entry exists").name
         ));
     }
+
     Ok(entries)
 }
 
@@ -320,11 +346,13 @@ impl DirectoryBudget {
             .directory_bytes
             .checked_add(entry.size)
             .ok_or_else(|| "ISO cumulative directory size overflows".to_string())?;
+
         if self.directory_bytes > MAX_DIRECTORY_BYTES {
             return Err(format!(
                 "ISO cumulative directory bytes exceed {MAX_DIRECTORY_BYTES}"
             ));
         }
+
         for (start, end) in directory_physical_ranges(entry)? {
             if self
                 .physical_ranges
@@ -342,6 +370,7 @@ impl DirectoryBudget {
                     entry.name
                 ));
             }
+
             self.physical_ranges.insert(start, end);
         }
         Ok(())
@@ -351,10 +380,12 @@ impl DirectoryBudget {
 fn directory_physical_ranges(entry: &DirEntry) -> Result<Vec<(u64, u64)>, String> {
     let mut remaining = entry.size;
     let mut ranges = Vec::new();
+
     for extent in &entry.extents {
         if remaining == 0 {
             break;
         }
+
         let take = remaining.min(u64::from(extent.size));
         if extent.file_unit_size == 0 {
             if extent.interleave_gap != 0 {
@@ -363,6 +394,7 @@ fn directory_physical_ranges(entry: &DirEntry) -> Result<Vec<(u64, u64)>, String
                     entry.name
                 ));
             }
+
             push_sector_range(
                 &mut ranges,
                 u64::from(extent.lba),
@@ -384,14 +416,17 @@ fn directory_physical_ranges(entry: &DirEntry) -> Result<Vec<(u64, u64)>, String
                 }
             }
         }
+
         remaining -= take;
     }
+
     if remaining != 0 {
         return Err(format!(
             "{} is missing {remaining} declared directory bytes",
             entry.name
         ));
     }
+
     Ok(ranges)
 }
 
@@ -402,6 +437,7 @@ fn push_sector_range(ranges: &mut Vec<(u64, u64)>, start: u64, sectors: u64) -> 
             .ok_or_else(|| "directory sector range overflows".to_string())?;
         ranges.push((start, end));
     }
+
     Ok(())
 }
 
@@ -436,6 +472,7 @@ impl<'a, S: SectorSource> TargetedIso<'a, S> {
             .split(['/', '\\'])
             .filter(|component| !component.is_empty())
             .collect();
+
         if components.is_empty() {
             return Ok(None);
         }
@@ -447,6 +484,7 @@ impl<'a, S: SectorSource> TargetedIso<'a, S> {
                     "ISO directory depth exceeds {MAX_DIRECTORY_DEPTH} levels while resolving {wanted}"
                 ));
             }
+
             let final_component = index + 1 == components.len();
             let candidate = self
                 .read_directory(&current)?
@@ -461,11 +499,13 @@ impl<'a, S: SectorSource> TargetedIso<'a, S> {
             let Some(candidate) = candidate else {
                 return Ok(None);
             };
+
             if final_component {
                 return Ok((!candidate.is_dir()).then_some(candidate));
             }
             current = candidate;
         }
+
         Ok(None)
     }
 
@@ -492,6 +532,7 @@ impl<'a, S: SectorSource> TargetedIso<'a, S> {
 
     fn read_directory(&mut self, entry: &DirEntry) -> Result<&[DirEntry], String> {
         let key = DirectoryKey::from(entry);
+
         if !self.directories.contains_key(&key) {
             let entries = self
                 .budget
@@ -499,6 +540,7 @@ impl<'a, S: SectorSource> TargetedIso<'a, S> {
                 .and_then(|()| read_dir_extent(self.disc, entry, &mut self.budget.parsed_records));
             self.directories.insert(key.clone(), entries);
         }
+
         match self
             .directories
             .get(&key)

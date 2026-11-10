@@ -47,6 +47,7 @@ impl Platform {
             Self::SuperNintendo => ("snes", 3),
             Self::NintendoEntertainmentSystem => ("nes", 7),
         };
+
         GameInfo {
             platform,
             serial,
@@ -72,10 +73,12 @@ fn inspect(
     let input = resolve_playlists(input)?;
     let input = input.as_ref();
     let magic = probe_magic(input)?;
+
     if magic == *b"\0PBP" {
         if platform.is_some_and(|platform| platform != Platform::PlayStationPortable) {
             return unavailable("PBP media requires platform psp");
         }
+
         let identity_md5 = hash_pbp(input)?;
         let serial = include_serial.then(|| serial::pbp_serial(input)).flatten();
         return Ok(Platform::PlayStationPortable.info(identity_md5, serial));
@@ -91,6 +94,7 @@ fn inspect(
             .any(|hint| extension.eq_ignore_ascii_case(hint))
     });
     let has_nes_header = magic == *b"NES\x1a" || magic == *b"FDS\x1a";
+
     if platform == Some(Platform::NintendoEntertainmentSystem)
         || (platform.is_none()
             && ((has_nes_header && !snes_hint)
@@ -105,6 +109,7 @@ fn inspect(
     }
 
     let require_snes_header = platform.is_none() && !snes_hint;
+
     if matches!(platform, None | Some(Platform::SuperNintendo))
         && let Some(identity_md5) = hash_snes(input, require_snes_header)?
     {
@@ -114,10 +119,13 @@ fn inspect(
     let image = DiscImage::open(input).map_err(|error| HashError::new(error.to_string()))?;
     let mut disc = DiscSectors(image);
     let root = read_root(&mut disc).map_err(HashError::new)?;
+
     let Some(root) = root else {
         return unavailable("optical input has no ISO 9660 filesystem");
     };
+
     let mut iso = TargetedIso::new(&mut disc, root);
+
     let platform = match platform {
         Some(platform) => platform,
         None => detect_platform(&mut iso)?,
@@ -138,12 +146,14 @@ fn inspect(
             unreachable!("cartridge hashing precedes optical media parsing")
         }
     };
+
     Ok(platform.info(identity_md5, serial))
 }
 
 fn resolve_playlists(input: &Path) -> Result<Cow<'_, Path>, HashError> {
     let mut input = Cow::Borrowed(input);
     let mut visited = None;
+
     while input
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("m3u"))
@@ -151,14 +161,17 @@ fn resolve_playlists(input: &Path) -> Result<Cow<'_, Path>, HashError> {
         let canonical = input.canonicalize().map_err(|error| {
             HashError::new(format!("cannot open playlist {}: {error}", input.display()))
         })?;
+
         if !visited.get_or_insert_with(HashSet::new).insert(canonical) {
             return Err(HashError::new(format!(
                 "playlist cycle at {}",
                 input.display()
             )));
         }
+
         input = Cow::Owned(first_playlist_disc(&input)?);
     }
+
     Ok(input)
 }
 
@@ -166,16 +179,20 @@ fn first_playlist_disc(input: &Path) -> Result<PathBuf, HashError> {
     let mut file = File::open(input).map_err(|error| {
         HashError::new(format!("cannot open playlist {}: {error}", input.display()))
     })?;
+
     // Match rcheevos' 1023-byte scan window and C-string termination.
     let mut buffer = [0; 1023];
     let count = file.read(&mut buffer).map_err(|error| {
         HashError::new(format!("cannot read playlist {}: {error}", input.display()))
     })?;
+
     let contents = buffer[..count].split(|&byte| byte == 0).next().unwrap();
+
     for line in contents.split(|&byte| byte == b'\n') {
         if matches!(line.first(), Some(b'#' | b'\r')) {
             continue;
         }
+
         // Only trailing C whitespace is removed; leading spaces and quotes
         // belong to the filename, as in upstream's playlist reader.
         let end = line
@@ -183,13 +200,17 @@ fn first_playlist_disc(input: &Path) -> Result<PathBuf, HashError> {
             .rposition(|&byte| !matches!(byte, b' ' | b'\t'..=b'\r'))
             .map_or(0, |index| index + 1);
         let name = &line[..end];
+
         if name.is_empty() {
             continue;
         }
+
         let disc = playlist_filename(name)?;
+
         let absolute = matches!(name.first(), Some(b'/' | b'\\'))
             || name.get(1..3) == Some(b":\\")
             || name.windows(2).any(|pair| pair == b":/");
+
         return Ok(if absolute {
             disc.to_path_buf()
         } else {
@@ -218,9 +239,11 @@ fn probe_magic(path: &Path) -> Result<[u8; 4], HashError> {
     let mut file = File::open(path).map_err(|error| {
         HashError::new(format!("cannot open input {}: {error}", path.display()))
     })?;
+
     let mut magic = [0; 4];
     file.read(&mut magic)
         .map_err(|error| HashError::new(error.to_string()))?;
+
     if magic != *b"\0PBP"
         && path
             .extension()
@@ -231,6 +254,7 @@ fn probe_magic(path: &Path) -> Result<[u8; 4], HashError> {
             path.display()
         )));
     }
+
     Ok(magic)
 }
 
@@ -238,8 +262,10 @@ fn detect_platform(iso: &mut TargetedIso<'_>) -> Result<Platform, HashError> {
     if validate_psp(iso).unwrap_or(false) {
         return Ok(Platform::PlayStationPortable);
     }
+
     let ps2 = validate_ps2(iso).unwrap_or(false);
     let ps1 = validate_ps1(iso).unwrap_or(false);
+
     match (ps1, ps2) {
         (true, false) => Ok(Platform::PlayStation),
         (false, true) => Ok(Platform::PlayStation2),
@@ -258,9 +284,11 @@ fn validate_ps1(iso: &mut TargetedIso<'_>) -> Result<bool, HashError> {
     {
         return Ok(true);
     }
+
     let Some(entry) = iso.find_file("PSX.EXE").map_err(HashError::new)? else {
         return Ok(false);
     };
+
     Ok(iso
         .read_entry(&entry, entry.size.min(8))
         .map_err(|error| HashError::new(format!("cannot read {}: {error}", entry.name)))?
@@ -297,6 +325,7 @@ fn hash_ps1(
         },
         None => None,
     };
+
     let target = match boot_target {
         Some(target) => Some(target),
         None => iso
@@ -304,9 +333,11 @@ fn hash_ps1(
             .map_err(HashError::new)?
             .map(|entry| ("PSX.EXE".to_owned(), entry, false)),
     };
+
     let Some((identity_name, entry, from_boot)) = target else {
         return unavailable("could not resolve the BOOT target or root PSX.EXE");
     };
+
     let prefix = read_exact(iso, &entry, 32)?;
     let selected = if prefix.starts_with(b"PS-X EXE") {
         u64::from(u32::from_le_bytes([
@@ -320,10 +351,12 @@ fn hash_ps1(
     } else {
         entry.size.min(MAX_INPUT_BYTES)
     };
+
     let identity_md5 = hash_named_entry(iso, &identity_name, &entry, selected)?;
     let serial = (include_serial && from_boot)
         .then(|| serial::console_serial(&identity_name))
         .flatten();
+
     Ok((identity_md5, serial))
 }
 
@@ -334,20 +367,24 @@ fn hash_ps2(
     let Some(cnf) = system_cnf(iso)? else {
         return unavailable("SYSTEM.CNF is unavailable");
     };
+
     let Some(target) = cnf.boot_target("BOOT2") else {
         return unavailable("SYSTEM.CNF has no valid BOOT2 cdrom0: target");
     };
+
     let Some(entry) = iso.find_file(&target.lookup_name).map_err(HashError::new)? else {
         return unavailable(format!(
             "BOOT2 target {} does not resolve to a file",
             target.identity_name
         ));
     };
+
     let selected = entry.size.min(MAX_INPUT_BYTES);
     let identity_md5 = hash_named_entry(iso, &target.identity_name, &entry, selected)?;
     let serial = include_serial
         .then(|| serial::console_serial(&target.identity_name))
         .flatten();
+
     Ok((identity_md5, serial))
 }
 
@@ -359,12 +396,14 @@ fn hash_named_entry(
 ) -> Result<String, HashError> {
     let mut md5 = Md5::new();
     md5.update(identity_name.as_bytes());
+
     iso.stream_entry(entry, selected, |bytes| md5.update(bytes))
         .map_err(|error| {
             HashError::new(format!(
                 "cannot supply all {selected} selected bytes from {identity_name}: {error}"
             ))
         })?;
+
     Ok(hex::encode(md5.finalize()))
 }
 
@@ -375,12 +414,14 @@ fn hash_psp_iso(iso: &mut TargetedIso<'_>) -> Result<String, HashError> {
     else {
         return unavailable("PSP_GAME/PARAM.SFO is unavailable");
     };
+
     let Some(eboot) = iso
         .find_file("PSP_GAME/SYSDIR/EBOOT.BIN")
         .map_err(HashError::new)?
     else {
         return unavailable("PSP_GAME/SYSDIR/EBOOT.BIN is unavailable");
     };
+
     let mut md5 = Md5::new();
     stream_psp_entry(
         iso,
@@ -389,6 +430,7 @@ fn hash_psp_iso(iso: &mut TargetedIso<'_>) -> Result<String, HashError> {
         "PARAM.SFO",
         &mut md5,
     )?;
+
     stream_psp_entry(
         iso,
         &eboot,
@@ -396,6 +438,7 @@ fn hash_psp_iso(iso: &mut TargetedIso<'_>) -> Result<String, HashError> {
         "EBOOT.BIN",
         &mut md5,
     )?;
+
     Ok(hex::encode(md5.finalize()))
 }
 
@@ -418,6 +461,7 @@ fn stream_psp_entry(
         .map_err(|error| {
             HashError::new(format!("cannot supply all selected {label} bytes: {error}"))
         })?;
+
     Ok(())
 }
 
@@ -425,6 +469,7 @@ fn hash_nes(path: &Path, has_header: bool) -> Result<String, HashError> {
     let mut file = File::open(path).map_err(|error| {
         HashError::new(format!("cannot open NES ROM {}: {error}", path.display()))
     })?;
+
     // Match upstream: cap before stripping only the 16-byte NES/FDS header.
     // Trainers, trailing data, and even header-only inputs are hashed as-is.
     let size = file
@@ -432,23 +477,29 @@ fn hash_nes(path: &Path, has_header: bool) -> Result<String, HashError> {
         .map_err(|error| HashError::new(error.to_string()))?
         .len()
         .min(MAX_INPUT_BYTES);
+
     let start = if size > 16 && has_header { 16 } else { 0 };
     let selected = size - start;
+
     file.seek(SeekFrom::Start(start))
         .map_err(|error| HashError::new(format!("cannot seek NES ROM payload: {error}")))?;
     let mut md5 = Md5::new();
     let mut remaining = selected;
     let mut buffer = [0; 64 * 1024];
+
     while remaining != 0 {
         let wanted = remaining.min(buffer.len() as u64) as usize;
+
         file.read_exact(&mut buffer[..wanted]).map_err(|error| {
             HashError::new(format!(
                 "cannot supply all {selected} selected NES ROM bytes: {error}"
             ))
         })?;
+
         md5.update(&buffer[..wanted]);
         remaining -= wanted as u64;
     }
+
     Ok(hex::encode(md5.finalize()))
 }
 
@@ -461,10 +512,12 @@ fn has_snes_header(file: &mut File, start: u64, size: u64) -> Result<bool, HashE
         (0x407fc0, &[0x20, 0x22, 0x23]),
         (0x40ffc0, &[0x25]),
     ];
+
     for (offset, modes) in HEADERS {
         if offset + 64 > size {
             continue;
         }
+
         let mut header = [0; 64];
         file.seek(SeekFrom::Start(start + offset))
             .and_then(|_| file.read_exact(&mut header))
@@ -472,6 +525,7 @@ fn has_snes_header(file: &mut File, start: u64, size: u64) -> Result<bool, HashE
         let complement = u16::from_le_bytes([header[0x1c], header[0x1d]]);
         let checksum = u16::from_le_bytes([header[0x1e], header[0x1f]]);
         let reset = u16::from_le_bytes([header[0x3c], header[0x3d]]);
+
         if modes.contains(&(header[0x15] & 0xef))
             && checksum ^ complement == 0xffff
             && reset >= 0x8000
@@ -479,6 +533,7 @@ fn has_snes_header(file: &mut File, start: u64, size: u64) -> Result<bool, HashE
             return Ok(true);
         }
     }
+
     Ok(false)
 }
 
@@ -486,35 +541,44 @@ fn hash_snes(path: &Path, detect: bool) -> Result<Option<String>, HashError> {
     let mut file = File::open(path).map_err(|error| {
         HashError::new(format!("cannot open SNES ROM {}: {error}", path.display()))
     })?;
+
     // Upstream buffers at most 64 MiB BEFORE testing for a 512-byte header.
     let size = file
         .metadata()
         .map_err(|error| HashError::new(error.to_string()))?
         .len()
         .min(MAX_INPUT_BYTES);
+
     let start = if size % 0x2000 == 512 { 512 } else { 0 };
     let selected = size - start;
+
     if detect && !has_snes_header(&mut file, start, selected)? {
         return Ok(None);
     }
+
     if selected == 0 {
         return unavailable("SNES ROM has no cartridge payload");
     }
+
     file.seek(SeekFrom::Start(start))
         .map_err(|error| HashError::new(format!("cannot seek SNES ROM payload: {error}")))?;
     let mut md5 = Md5::new();
     let mut remaining = selected;
     let mut buffer = [0; 64 * 1024];
+
     while remaining != 0 {
         let wanted = remaining.min(buffer.len() as u64) as usize;
+
         file.read_exact(&mut buffer[..wanted]).map_err(|error| {
             HashError::new(format!(
                 "cannot supply all {selected} selected SNES ROM bytes: {error}"
             ))
         })?;
+
         md5.update(&buffer[..wanted]);
         remaining -= wanted as u64;
     }
+
     Ok(Some(hex::encode(md5.finalize())))
 }
 
@@ -523,25 +587,31 @@ fn hash_pbp(path: &Path) -> Result<String, HashError> {
         .map_err(|error| HashError::new(error.to_string()))?
         .len();
     let selected = size.min(MAX_INPUT_BYTES);
+
     let mut file = File::open(path).map_err(|error| {
         HashError::new(format!("cannot reopen PBP for identity hashing: {error}"))
     })?;
+
     let mut md5 = Md5::new();
     let mut remaining = selected;
     let mut buffer = [0; 64 * 1024];
+
     while remaining != 0 {
         let wanted = remaining.min(buffer.len() as u64) as usize;
         let read = file
             .read(&mut buffer[..wanted])
             .map_err(|error| HashError::new(format!("cannot read selected PBP prefix: {error}")))?;
+
         if read == 0 {
             return unavailable(format!(
                 "PBP ended before all {selected} selected bytes were available"
             ));
         }
+
         md5.update(&buffer[..read]);
         remaining -= read as u64;
     }
+
     Ok(hex::encode(md5.finalize()))
 }
 
@@ -556,6 +626,7 @@ fn read_exact(
             entry.name, entry.size
         ));
     }
+
     iso.read_entry(entry, size).map_err(|error| {
         HashError::new(format!(
             "cannot read identity-selection prefix from {}: {error}",
@@ -578,15 +649,18 @@ struct SystemCnf {
 impl SystemCnf {
     fn parse(data: &[u8]) -> Self {
         let mut entries = Vec::new();
+
         for line in String::from_utf8_lossy(data).lines() {
             let line = line.trim().trim_end_matches('\r');
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
+
             if let Some((key, value)) = line.split_once('=') {
                 entries.push((key.trim().to_ascii_uppercase(), value.trim().to_owned()));
             }
         }
+
         Self { entries }
     }
 
@@ -603,19 +677,23 @@ impl SystemCnf {
             "BOOT2" => ("cdrom0:", true),
             _ => return None,
         };
+
         let value = self.get(key)?.trim();
         let value = match value.strip_prefix(prefix) {
             Some(value) => value,
             None if !prefix_required => value,
             None => return None,
         };
+
         let identity_name = value
             .trim_start_matches(['\\', '/'])
             .split(|character: char| character.is_whitespace() || character == ';')
             .next()?;
+
         if identity_name.is_empty() {
             return None;
         }
+
         Some(BootTarget {
             lookup_name: identity_name.to_ascii_uppercase(),
             identity_name: identity_name.to_owned(),
@@ -632,8 +710,10 @@ fn system_cnf(iso: &mut TargetedIso<'_>) -> Result<Option<SystemCnf>, HashError>
     let Some(entry) = iso.find_file("SYSTEM.CNF").map_err(HashError::new)? else {
         return Ok(None);
     };
+
     let data = iso
         .read_entry(&entry, entry.size.min(2048))
         .map_err(|error| HashError::new(format!("cannot read SYSTEM.CNF: {error}")))?;
+
     Ok(Some(SystemCnf::parse(&data)))
 }

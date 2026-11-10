@@ -25,6 +25,7 @@ fn check_hash(path: &Path, expected: &str) {
             retroachievements_platform_id: 7,
         }
     );
+
     check_reference(path, "7", expected);
 }
 
@@ -36,13 +37,16 @@ fn nes_headers_do_not_change_the_payload_hash() {
     let mut nes2 = [0xff; 16];
     nes2[..4].copy_from_slice(b"NES\x1a");
     nes2[7] = 8;
+
     // The reference does not validate declared ROM sizes or mapper metadata.
     for fields in [ines, nes2, header(b"FDS\x1a")] {
         let mut bytes = fields.to_vec();
         bytes.extend(payload());
         let image = write_bytes("bin", &bytes);
         let expected = "967bb8b5e6ef3d6cb034dc334f47c1b4";
+
         check_hash(image.path(), expected);
+
         let info = game_info(image.path()).unwrap();
         assert_eq!(info.platform, "nes");
         assert_eq!(info.identity_md5, expected);
@@ -65,9 +69,11 @@ fn nes_hash_includes_trainers_and_trailing_data() {
 #[test]
 fn nes_headerless_roms_need_a_hint_or_explicit_selection() {
     let expected = "221994040b14294bdf7fbc128e66633c";
+
     for extension in ["nes", "NES", "FdS", "rom"] {
         let image = write_bytes(extension, &[b'a'; 8192]);
         check_hash(image.path(), expected);
+
         if extension == "rom" {
             assert!(generate_hash(image.path()).is_err());
         } else {
@@ -82,6 +88,7 @@ fn nes_headerless_roms_need_a_hint_or_explicit_selection() {
 fn nes_only_strips_a_header_when_more_than_sixteen_bytes_are_present() {
     let mut one_byte = header(b"NES\x1a").to_vec();
     one_byte.push(b'Z');
+
     for (bytes, expected) in [
         (vec![], "d41d8cd98f00b204e9800998ecf8427e"),
         (b"NES\x1a".to_vec(), "2860f6381e5ee80e557acc132afb4d7b"),
@@ -103,6 +110,7 @@ fn nes_only_strips_a_header_when_more_than_sixteen_bytes_are_present() {
 #[test]
 fn nes_caps_input_before_removing_the_header() {
     let limit = 64 * 1024 * 1024;
+
     for (prefix, expected) in [
         (header(b"NES\x1a"), "a7c1d95c223911f64cc2cc4ce0b750ae"),
         ([0; 16], "7f614da9329cd3aebf59b91aadc30bf0"),
@@ -126,11 +134,13 @@ fn nes_selection_follows_playlists_and_does_not_override_explicit_platforms() {
         "m3u",
         format!("# first game\n{}\nignored.nes\n", image.path().display()).as_bytes(),
     );
+
     let expected = "221994040b14294bdf7fbc128e66633c";
     check_reference(playlist.path(), "0", expected);
     let info = game_info(playlist.path()).unwrap();
     assert_eq!(info.platform, "nes");
     assert_eq!(info.identity_md5, expected);
+
     let snes = game_info_with_platform(image.path(), Platform::SuperNintendo).unwrap();
     assert_eq!(snes.platform, "snes");
     assert_eq!(snes.retroachievements_platform_id, 3);
@@ -146,9 +156,11 @@ fn snes_hints_outrank_nes_header_magic() {
     bytes.extend(payload());
     // 24,592 bytes: no SNES copier header is skipped, so the whole file is hashed.
     let expected = "86b5086487d6991671a1f2e6fed01f44";
+
     for extension in ["sfc", "SMC"] {
         let image = write_bytes(extension, &bytes);
         check_reference(image.path(), "0", expected);
+
         let info = game_info(image.path()).unwrap();
         assert_eq!(info.platform, "snes");
         assert_eq!(info.identity_md5, expected);
@@ -161,7 +173,9 @@ fn nes_hints_do_not_override_pbp_magic() {
     let mut bytes = vec![b'B'; 1024];
     bytes[..4].copy_from_slice(b"\0PBP");
     let image = write_bytes("nes", &bytes);
+
     let info = game_info(image.path()).unwrap();
+
     assert_eq!(info.platform, "psp");
     assert_eq!(info.identity_md5, "67c125036bf47ede8ce642c05f304fb0");
     assert!(game_info_with_platform(image.path(), Platform::NintendoEntertainmentSystem).is_err());

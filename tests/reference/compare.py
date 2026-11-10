@@ -22,25 +22,32 @@ def compare_nes(directory, reference):
         path for path in directory.rglob("*")
         if path.is_file() and path.suffix.lower() in (".nes", ".fds")
     )
+
     if not images:
         raise SystemExit(f"No NES ROMs found in {directory}")
+
     target_dir = ROOT / "target"
     subprocess.run(
         ["cargo", "build", "--bin", "game-anatomy", "--target-dir", str(target_dir)],
         check=True,
         cwd=ROOT,
     )
+
     cli = target_dir / "debug" / "game-anatomy"
+
     for image in images:
         expected = subprocess.check_output([str(reference), "7", str(image)], text=True).strip()
+
         for label, command in (
             ("rcheevos auto", [str(reference), "0", str(image)]),
             ("Rust auto", [str(cli), "--", str(image)]),
             ("Rust explicit", [str(cli), "--platform", "nes", "--", str(image)]),
         ):
             actual = subprocess.check_output(command, text=True).strip()
+
             if actual != expected:
                 raise SystemExit(f"{image}: {label}: {actual} != rcheevos NES: {expected}")
+
     print(f"NES: {len(images)}/{len(images)} local ROMs match (auto and explicit)", flush=True)
 
 
@@ -49,21 +56,26 @@ def main():
     parser.add_argument("--filter", default="compatibility::", help="Cargo test name filter")
     parser.add_argument("--nes-dir", type=Path, help="Also compare every .nes/.fds ROM in this directory")
     args = parser.parse_args()
+
     BUILD.mkdir(parents=True, exist_ok=True)
     archive = BUILD / f"{REVISION}.tar.gz"
+
     if not archive.exists():
         url = f"https://codeload.github.com/RetroAchievements/rcheevos/tar.gz/{REVISION}"
         with urllib.request.urlopen(url, timeout=60) as response:
             data = response.read()
     else:
         data = archive.read_bytes()
+
     if hashlib.sha256(data).hexdigest() != ARCHIVE_SHA256:
         raise SystemExit("rcheevos archive checksum mismatch; refusing to compile")
+
     archive.write_bytes(data)
 
     # Re-extract verified bytes on every run; never compile a modified cached tree.
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as source:
         source.extractall(BUILD, filter="data")
+
     source = BUILD / f"rcheevos-{REVISION}"
     binary = BUILD / "rc-hash"
     subprocess.run(
@@ -90,6 +102,7 @@ def main():
         cwd=ROOT,
         env={**os.environ, "RCHEEVOS_REFERENCE": str(binary)},
     )
+
     if args.nes_dir is not None:
         compare_nes(args.nes_dir.resolve(), binary)
 

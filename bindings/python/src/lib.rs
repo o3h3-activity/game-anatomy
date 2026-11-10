@@ -19,12 +19,14 @@ fn generate_hash(py: Python<'_>, path: PathBuf, platform: Option<&str>) -> PyRes
         .map(str::parse::<::game_anatomy::Platform>)
         .transpose()
         .map_err(|error| PyValueError::new_err(error.to_string()))?;
+
     let info = py
         .detach(move || match platform {
             Some(platform) => ::game_anatomy::game_info_with_platform(&path, platform),
             None => ::game_anatomy::game_info(&path),
         })
         .map_err(|error| PyRuntimeError::new_err(error.to_string()))?;
+
     let result = PyDict::new(py);
     result.set_item("platform", info.platform)?;
     result.set_item("serial", info.serial)?;
@@ -33,6 +35,7 @@ fn generate_hash(py: Python<'_>, path: PathBuf, platform: Option<&str>) -> PyRes
         "retroachievements_platform_id",
         info.retroachievements_platform_id,
     )?;
+
     Ok(result.unbind())
 }
 

@@ -18,6 +18,7 @@ impl Msf {
         let m = parts.next()?.trim().parse().ok()?;
         let s = parts.next()?.trim().parse().ok()?;
         let f = parts.next()?.trim().parse().ok()?;
+
         if parts.next().is_none() && s < 60 && f < 75 {
             Some(Self { m, s, f })
         } else {
@@ -80,22 +81,28 @@ impl CueSheet {
             if line.is_empty() {
                 continue;
             }
+
             let split = line
                 .iter()
                 .position(|byte| byte.is_ascii_whitespace())
                 .unwrap_or(line.len());
             let (command, tail) = line.split_at(split);
             let rest = trim_ascii(tail);
+
             if command.eq_ignore_ascii_case(b"REM") {
                 continue;
             }
+
             let command = ascii_text(command, "CUE directive")?;
+
             match command.to_ascii_uppercase().as_str() {
                 "FILE" => {
                     let (path, file_type) = split_file(rest)?;
+
                     if path.as_os_str().is_empty() {
                         return Err("FILE requires a media filename".into());
                     }
+
                     files.push(MediaFile {
                         path,
                         file_type: file_type.unwrap_or_default(),
@@ -108,10 +115,12 @@ impl CueSheet {
                     let number = number_text
                         .parse()
                         .map_err(|_| format!("bad TRACK number: {number_text}"))?;
+
                     let mode = fields
                         .next()
                         .ok_or("TRACK requires a number and mode")?
                         .to_owned();
+
                     let file = files.last_mut().ok_or("TRACK before FILE")?;
                     file.tracks.push(Track {
                         number,
@@ -125,9 +134,11 @@ impl CueSheet {
                     let number = number_text
                         .parse()
                         .map_err(|_| format!("bad INDEX number: {number_text}"))?;
+
                     let time_text = fields.next().ok_or("INDEX requires a number and time")?;
                     let time = Msf::parse(time_text)
                         .ok_or_else(|| format!("bad INDEX time: {time_text}"))?;
+
                     Self::last_track(&mut files)?
                         .indices
                         .push(Index { number, time });
@@ -145,11 +156,13 @@ impl CueSheet {
         if files.is_empty() || files.iter().all(|file| file.tracks.is_empty()) {
             return Err("CUE sheet contains no TRACK".into());
         }
+
         for track in files.iter().flat_map(|file| &file.tracks) {
             if !track.indices.iter().any(|index| index.number == 1) {
                 return Err(format!("TRACK {:02} has no INDEX 01", track.number));
             }
         }
+
         Ok(Self { files })
     }
 
@@ -177,11 +190,13 @@ fn ascii_text<'a>(bytes: &'a [u8], field: &str) -> Result<&'a str, String> {
     if !bytes.is_ascii() {
         return Err(format!("{field} must be ASCII"));
     }
+
     std::str::from_utf8(bytes).map_err(|_| format!("{field} must be ASCII"))
 }
 
 fn split_file(rest: &[u8]) -> Result<(PathBuf, Option<String>), String> {
     let rest = trim_ascii(rest);
+
     let (name, type_bytes) = if let Some(stripped) = rest.strip_prefix(b"\"") {
         match stripped.iter().position(|byte| *byte == b'\"') {
             Some(end) => {
@@ -204,6 +219,7 @@ fn split_file(rest: &[u8]) -> Result<(PathBuf, Option<String>), String> {
             (split < rest.len()).then(|| trim_ascii(&rest[split..])),
         )
     };
+
     let file_type = type_bytes
         .filter(|tail| !tail.is_empty())
         .map(|tail| ascii_text(tail, "FILE type").map(str::to_owned))

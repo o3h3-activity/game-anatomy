@@ -47,6 +47,7 @@ impl TempFixture {
 
     pub(crate) fn truncate_file(&self, path: &str, available_bytes: u64) {
         let lba = self.file_lbas[path];
+
         OpenOptions::new()
             .write(true)
             .open(&self.path)
@@ -60,6 +61,7 @@ impl TempFixture {
             .write(true)
             .open(&self.path)
             .expect("open fixture for overwrite");
+
         file.seek(SeekFrom::Start(offset))
             .expect("seek fixture overwrite");
         file.write_all(bytes).expect("overwrite fixture bytes");
@@ -99,6 +101,7 @@ pub(crate) fn write_iso(files: Vec<IsoFile>) -> TempFixture {
     for (index, directory) in directories.iter().enumerate() {
         directory_lbas.insert(directory.clone(), 20 + index as u32);
     }
+
     let mut next_lba = 20 + directory_lbas.len() as u32;
     let mut file_lbas = BTreeMap::new();
     for file in &files {
@@ -109,6 +112,7 @@ pub(crate) fn write_iso(files: Vec<IsoFile>) -> TempFixture {
             .max(1);
         next_lba += reserved as u32;
     }
+
     let total_sectors = next_lba.max(24);
 
     let path = fixture_path("iso");
@@ -119,6 +123,7 @@ pub(crate) fn write_iso(files: Vec<IsoFile>) -> TempFixture {
 
     let root_lba = directory_lbas[""];
     let root_record = directory_record(&[0], root_lba, SECTOR as u32, 0x02);
+
     let mut pvd = [0u8; SECTOR as usize];
     pvd[0] = 1;
     pvd[1..6].copy_from_slice(b"CD001");
@@ -133,6 +138,7 @@ pub(crate) fn write_iso(files: Vec<IsoFile>) -> TempFixture {
     for offset in [813, 830, 847, 864] {
         pvd[offset..offset + 17].copy_from_slice(b"2026010100000000\0");
     }
+
     pvd[881] = 1;
     write_sector(&mut output, 16, &pvd);
 
@@ -146,6 +152,7 @@ pub(crate) fn write_iso(files: Vec<IsoFile>) -> TempFixture {
         let directory_lba = directory_lbas[directory];
         let parent = directory.rsplit_once('/').map_or("", |(parent, _)| parent);
         let parent_lba = directory_lbas[parent];
+
         let mut sector = [0u8; SECTOR as usize];
         let mut cursor = 0;
         append_record(
@@ -170,6 +177,7 @@ pub(crate) fn write_iso(files: Vec<IsoFile>) -> TempFixture {
                 &directory_record(name.as_bytes(), directory_lbas[child], SECTOR as u32, 0x02),
             );
         }
+
         for file in files
             .iter()
             .filter(|file| direct_parent(&file.path) == directory)
@@ -187,6 +195,7 @@ pub(crate) fn write_iso(files: Vec<IsoFile>) -> TempFixture {
                 ),
             );
         }
+
         write_sector(&mut output, directory_lba, &sector);
     }
 
@@ -198,6 +207,7 @@ pub(crate) fn write_iso(files: Vec<IsoFile>) -> TempFixture {
             .write_all(&file.data)
             .expect("write fixture file extent");
     }
+
     output.flush().expect("flush ISO fixture");
 
     TempFixture { path, file_lbas }
@@ -213,6 +223,7 @@ pub(crate) fn write_mode2_2448_iso(files: Vec<IsoFile>) -> TempFixture {
     let iso = write_iso(files);
     let cooked = std::fs::read(iso.path()).expect("read cooked ISO fixture");
     let mut raw = vec![0u8; cooked.len() / SECTOR as usize * RAW_SECTOR];
+
     for (index, payload) in cooked
         .as_chunks::<{ SECTOR as usize }>()
         .0
@@ -224,6 +235,7 @@ pub(crate) fn write_mode2_2448_iso(files: Vec<IsoFile>) -> TempFixture {
         raw[start + 15] = 2;
         raw[start + DATA_OFFSET..start + DATA_OFFSET + payload.len()].copy_from_slice(payload);
     }
+
     write_bytes("mdf", &raw)
 }
 

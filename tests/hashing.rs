@@ -30,6 +30,7 @@ fn ps1_matches_pinned_rcheevos_vector() {
         IsoFile::new("SYSTEM.CNF", b"BOOT = cdrom:\\SLUS_000.00;1\n".to_vec()),
         IsoFile::new("SLUS_000.00", executable),
     ]);
+
     assert_eq!(
         game_info(iso.path()).unwrap(),
         GameInfo {
@@ -44,6 +45,7 @@ fn ps1_matches_pinned_rcheevos_vector() {
 #[test]
 fn ps2_matches_pinned_rcheevos_vector() {
     let iso = write_iso(ps2_files());
+
     assert_eq!(
         game_info(iso.path()).unwrap(),
         GameInfo {
@@ -65,6 +67,7 @@ fn psp_iso_matches_pinned_rcheevos_vector() {
         IsoFile::new("PSP_GAME/PARAM.SFO", param),
         IsoFile::new("PSP_GAME/SYSDIR/EBOOT.BIN", eboot),
     ]);
+
     assert_eq!(
         game_info(iso.path()).unwrap(),
         GameInfo {
@@ -81,10 +84,12 @@ fn pbp_uses_magic_not_extension_and_rejects_invalid_magic() {
     let mut bytes = vec![b'B'; 1024];
     bytes[..4].copy_from_slice(b"\0PBP");
     let pbp = write_bytes("dat", &bytes);
+
     assert_eq!(
         generate_hash(pbp.path()).unwrap(),
         "67c125036bf47ede8ce642c05f304fb0"
     );
+
     let invalid = write_bytes("pbp", b"NOPE");
     assert!(generate_hash(invalid.path()).is_err());
 }
@@ -101,10 +106,12 @@ fn ps1_header_selects_content_and_boot_token_preserves_case_without_version() {
         ),
         IsoFile::new("Boot/Slus_000.00", executable),
     ]);
+
     assert_eq!(
         generate_hash(iso.path()).unwrap(),
         "863878a97c27a70a6852da6c2bb2970b"
     );
+
     assert_eq!(
         game_info(iso.path()).unwrap().serial.as_deref(),
         Some("sLuS_000.00")
@@ -114,10 +121,12 @@ fn ps1_header_selects_content_and_boot_token_preserves_case_without_version() {
 #[test]
 fn ps1_falls_back_to_root_executable() {
     let iso = write_iso(vec![IsoFile::new("PSX.EXE", ps1_executable())]);
+
     assert_eq!(
         generate_hash(iso.path()).unwrap(),
         "501f5882147cac7900455053a479b219"
     );
+
     assert_eq!(game_info(iso.path()).unwrap().serial, None);
 }
 
@@ -126,10 +135,12 @@ fn hash_ignores_unused_path_table_but_rejects_truncated_selected_content() {
     let iso = write_iso(ps2_files());
     iso.overwrite(16 * 2048 + 132, &u32::MAX.to_le_bytes());
     iso.overwrite(16 * 2048 + 140, &u32::MAX.to_le_bytes());
+
     assert_eq!(
         generate_hash(iso.path()).unwrap(),
         "9745cd29905510c2ea5f801075753cf8"
     );
+
     iso.truncate_file("SLUS_999.99", 2047);
     assert!(generate_hash(iso.path()).is_err());
 }
@@ -139,6 +150,7 @@ fn ps1_rejects_missing_header_selected_bytes() {
     let mut executable = ps1_executable();
     executable[0x1c..0x20].copy_from_slice(&2048u32.to_le_bytes());
     let iso = write_iso(vec![IsoFile::declared("PSX.EXE", executable, 2048)]);
+
     assert!(generate_hash(iso.path()).is_err());
 }
 
@@ -146,9 +158,11 @@ fn ps1_rejects_missing_header_selected_bytes() {
 fn missing_psp_file_and_ambiguous_console_evidence_emit_no_hash() {
     let incomplete = write_iso(vec![IsoFile::new("PSP_GAME/PARAM.SFO", vec![0; 32])]);
     assert!(generate_hash(incomplete.path()).is_err());
+
     let mut files = ps2_files();
     files.push(IsoFile::new("PSX.EXE", ps1_executable()));
     let ambiguous = write_iso(files);
+
     assert!(generate_hash(ambiguous.path()).is_err());
 }
 
@@ -158,13 +172,16 @@ fn explicit_platform_resolves_ambiguous_content_and_playlist_selection() {
     files.push(IsoFile::new("PSX.EXE", ps1_executable()));
     let iso = write_iso(files);
     let playlist = write_bytes("m3u", format!("{}\n", iso.path().display()).as_bytes());
+
     assert!(generate_hash(playlist.path()).is_err());
+
     for path in [iso.path(), playlist.path()] {
         let ps1 = game_info_with_platform(path, Platform::PlayStation).unwrap();
         assert_eq!(ps1.platform, "ps1");
         assert_eq!(ps1.retroachievements_platform_id, 12);
         assert_eq!(ps1.serial, None);
         assert_eq!(ps1.identity_md5, "501f5882147cac7900455053a479b219");
+
         let ps2 = game_info_with_platform(path, Platform::PlayStation2).unwrap();
         assert_eq!(ps2.platform, "ps2");
         assert_eq!(ps2.retroachievements_platform_id, 21);
@@ -176,7 +193,9 @@ fn explicit_platform_resolves_ambiguous_content_and_playlist_selection() {
 #[test]
 fn explicit_platform_can_hash_content_without_detection_evidence() {
     let iso = write_iso(vec![IsoFile::new("PSX.EXE", vec![0; 2048])]);
+
     assert!(generate_hash(iso.path()).is_err());
+
     assert_eq!(
         generate_hash_with_platform(iso.path(), Platform::PlayStation).unwrap(),
         "f93dd97b336945e7a56273a31b12fb0f"
@@ -187,6 +206,7 @@ fn explicit_platform_can_hash_content_without_detection_evidence() {
 fn ambiguous_extensions_do_not_choose_a_platform_or_block_content_detection() {
     let iso = write_iso(ps2_files());
     let contents = std::fs::read(iso.path()).unwrap();
+
     for extension in ["bin", "rom", "zip"] {
         let unknown = write_bytes(extension, &[0; 2048]);
         assert!(generate_hash(unknown.path()).is_err());
@@ -196,6 +216,7 @@ fn ambiguous_extensions_do_not_choose_a_platform_or_block_content_detection() {
             "9745cd29905510c2ea5f801075753cf8"
         );
     }
+
     let archive = write_bytes("zip", b"PK\x03\x04not a supported game container");
     assert!(generate_hash(archive.path()).is_err());
 }
@@ -205,15 +226,18 @@ fn explicit_platform_never_falls_back_or_skips_selected_content_errors() {
     let mut bytes = vec![b'B'; 1024];
     bytes[..4].copy_from_slice(b"\0PBP");
     let pbp = write_bytes("rom", &bytes);
+
     assert!(generate_hash_with_platform(pbp.path(), Platform::PlayStation).is_err());
     assert_eq!(
         generate_hash_with_platform(pbp.path(), Platform::PlayStationPortable).unwrap(),
         "67c125036bf47ede8ce642c05f304fb0"
     );
+
     let ps2 = write_iso(ps2_files());
     assert!(generate_hash_with_platform(ps2.path(), Platform::PlayStation).is_err());
     ps2.truncate_file("SLUS_999.99", 2047);
     assert!(generate_hash_with_platform(ps2.path(), Platform::PlayStation2).is_err());
+
     let rom = write_bytes("rom", &[0; 2048]);
     assert!(generate_hash_with_platform(rom.path(), Platform::PlayStation2).is_err());
 }
@@ -221,12 +245,15 @@ fn explicit_platform_never_falls_back_or_skips_selected_content_errors() {
 #[test]
 fn raw_sector_framing_and_cue_offsets_preserve_game_hash() {
     let mdf = write_mode2_2448_iso(ps2_files());
+
     assert_eq!(
         generate_hash(mdf.path()).unwrap(),
         "9745cd29905510c2ea5f801075753cf8"
     );
+
     let cooked = write_iso(ps2_files());
     let bytes = std::fs::read(cooked.path()).unwrap();
+
     for sector_size in [2336, 2352] {
         let offset = if sector_size == 2336 { 8 } else { 24 };
         let mut raw = vec![0; bytes.len() / 2048 * sector_size];
@@ -238,15 +265,18 @@ fn raw_sector_framing_and_cue_offsets_preserve_game_hash() {
             }
             sector[offset..offset + 2048].copy_from_slice(payload);
         }
+
         let bin = write_bytes("bin", &raw);
         assert_eq!(
             generate_hash(bin.path()).unwrap(),
             "9745cd29905510c2ea5f801075753cf8"
         );
+
         // INDEX 01 skips a physical-sector prefix in the same file.
         let mut prefixed = vec![0; sector_size * 150];
         prefixed.extend_from_slice(&raw);
         let track = write_bytes("bin", &prefixed);
+
         let cue = write_bytes(
             "cue",
             format!(
@@ -255,6 +285,7 @@ fn raw_sector_framing_and_cue_offsets_preserve_game_hash() {
             )
             .as_bytes(),
         );
+
         assert_eq!(
             generate_hash(cue.path()).unwrap(),
             "9745cd29905510c2ea5f801075753cf8"
@@ -267,6 +298,7 @@ fn pbp_caps_content_at_64_mib() {
     let mut bytes = vec![0; 64 * 1024 * 1024 + 2048];
     bytes[..4].copy_from_slice(b"\0PBP");
     bytes[64 * 1024 * 1024..].fill(b'X');
+
     let pbp = write_bytes("pbp", &bytes);
     assert_eq!(
         generate_hash(pbp.path()).unwrap(),
@@ -282,10 +314,12 @@ fn complete_psp_evidence_wins_even_when_other_validator_cannot_read_configuratio
     ];
     files.extend(ps2_files());
     let iso = write_iso(files);
+
     assert_eq!(
         generate_hash(iso.path()).unwrap(),
         "43c780f6bcecb4bc8b32bb3b7ad7a5ff"
     );
+
     iso.truncate_file("SYSTEM.CNF", 0);
     assert_eq!(
         generate_hash(iso.path()).unwrap(),
@@ -299,7 +333,9 @@ fn unresolved_boot_target_does_not_supply_a_serial_for_psx_exe_fallback() {
         IsoFile::new("SYSTEM.CNF", b"BOOT = cdrom:\\SLUS_123.45;1\n".to_vec()),
         IsoFile::new("PSX.EXE", ps1_executable()),
     ]);
+
     let info = game_info(iso.path()).unwrap();
+
     assert_eq!(info.serial, None);
     assert_eq!(info.identity_md5, "501f5882147cac7900455053a479b219");
 }
@@ -310,8 +346,10 @@ fn serial_sfo() -> Vec<u8> {
     for value in [0x101u32, 36, 44, 1] {
         data.extend_from_slice(&value.to_le_bytes());
     }
+
     data.extend_from_slice(&0u16.to_le_bytes()); // key offset
     data.extend_from_slice(&0x0204u16.to_le_bytes()); // UTF-8 string
+
     // Data length, capacity, relative offset.
     for value in [10u32, 12, 0] {
         data.extend_from_slice(&value.to_le_bytes());
@@ -328,7 +366,9 @@ fn psp_serial_comes_from_sfo_in_iso_and_pbp() {
         IsoFile::new("PSP_GAME/PARAM.SFO", sfo.clone()),
         IsoFile::new("PSP_GAME/SYSDIR/EBOOT.BIN", b"executable".to_vec()),
     ]);
+
     let info = game_info(iso.path()).unwrap();
+
     assert_eq!(info.platform, "psp");
     assert_eq!(info.serial.as_deref(), Some("ULUS12345"));
     assert_eq!(info.retroachievements_platform_id, 41);
@@ -336,11 +376,15 @@ fn psp_serial_comes_from_sfo_in_iso_and_pbp() {
 
     let mut pbp = Vec::from(&b"\0PBP\0\0\x01\0"[..]);
     pbp.extend_from_slice(&40u32.to_le_bytes());
+
     for _ in 1..8 {
         pbp.extend_from_slice(&(40u32 + sfo.len() as u32).to_le_bytes());
     }
+
     pbp.extend_from_slice(&sfo);
+
     let file = write_bytes("pbp", &pbp);
+
     let info = game_info(file.path()).unwrap();
     assert_eq!(info.platform, "psp");
     assert_eq!(info.serial.as_deref(), Some("ULUS12345"));
@@ -350,5 +394,6 @@ fn psp_serial_comes_from_sfo_in_iso_and_pbp() {
     // Invalid metadata must not make an otherwise hashable PBP fail.
     pbp[16..20].copy_from_slice(&u32::MAX.to_le_bytes());
     let file = write_bytes("pbp", &pbp);
+
     assert_eq!(game_info(file.path()).unwrap().serial, None);
 }

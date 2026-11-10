@@ -9,6 +9,7 @@ fn elf_payload(length: usize, seed: u8) -> Vec<u8> {
             .wrapping_add(seed)
             .rotate_left((index % 8) as u32);
     }
+
     payload[..4].copy_from_slice(b"\x7fELF");
     payload
 }
