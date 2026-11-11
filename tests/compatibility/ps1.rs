@@ -74,6 +74,30 @@ pub(super) fn cases() -> Vec<Case> {
             serial: None,
         },
         Case {
+            name: "ps1_tiny_non_psx_boot_executable_hashes_its_declared_bytes",
+            console_id: 12,
+            files: vec![
+                IsoFile::new("SYSTEM.CNF", b"BOOT = cdrom:\\SLUS_007.77;1\n".to_vec()),
+                IsoFile::new("SLUS_007.77", b"tiny-exe".to_vec()),
+            ],
+            expected: "dcb20dc16ec035f13137b94142b95852",
+            serial: Some("SLUS_007.77"),
+        },
+        Case {
+            name: "ps1_seven_byte_marker_selects_header_declared_size",
+            console_id: 12,
+            files: vec![
+                IsoFile::new("SYSTEM.CNF", b"BOOT = cdrom:\\SCUS_944.26;1\n".to_vec()),
+                IsoFile::new("SCUS_944.26", {
+                    let mut executable = psx_executable(b'S', 0x0800, b's', 4096);
+                    executable[7] = b'_';
+                    executable
+                }),
+            ],
+            expected: "07c553594d109290133442a0e93c139d",
+            serial: Some("SCUS_944.26"),
+        },
+        Case {
             name: "ps1_lowercase_or_indented_boot_keys_fall_back_to_psx_exe",
             console_id: 12,
             files: vec![
