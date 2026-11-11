@@ -28,6 +28,50 @@ def build_cli():
     return target_dir / "debug" / f"game-anatomy{'.exe' if os.name == 'nt' else ''}"
 
 
+def build_reference():
+    """Build stock rcheevos readers from the checksum-verified pinned archive."""
+    BUILD.mkdir(parents=True, exist_ok=True)
+    archive = BUILD / f"{REVISION}.tar.gz"
+
+    if not archive.exists():
+        url = f"https://codeload.github.com/RetroAchievements/rcheevos/tar.gz/{REVISION}"
+
+        with urllib.request.urlopen(url, timeout=60) as response:
+            data = response.read()
+    else:
+        data = archive.read_bytes()
+
+    if hashlib.sha256(data).hexdigest() != ARCHIVE_SHA256:
+        raise SystemExit("rcheevos archive checksum mismatch; refusing to compile")
+
+    archive.write_bytes(data)
+
+    # Re-extract verified bytes on every run; never compile a modified cached tree.
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as source:
+        source.extractall(BUILD, filter="data")
+
+    source = BUILD / f"rcheevos-{REVISION}"
+    binary = BUILD / "rc-hash"
+    subprocess.run(
+        [
+            *shlex.split(os.environ.get("CC", "cc")),
+            "-std=c99", "-O2", "-D_POSIX_C_SOURCE=200809L", "-D_DARWIN_C_SOURCE",
+            "-include", "strings.h",
+            "-DRC_HASH_NO_ENCRYPTED", "-DRC_HASH_NO_ZIP",
+            "-I", str(source / "include"),
+            str(ROOT / "tests" / "reference" / "hash.c"),
+            str(source / "src" / "rc_compat.c"),
+            *(str(source / "src" / "rhash" / name) for name in (
+                "hash.c", "hash_disc.c", "hash_rom.c", "cdreader.c", "md5.c",
+            )),
+            "-o", str(binary),
+        ],
+        check=True,
+        cwd=ROOT,
+    )
+    return binary
+
+
 def compare_nes(directory, reference, cli):
     images = sorted(
         path for path in directory.rglob("*")
@@ -114,45 +158,7 @@ def main():
 
     args = parser.parse_args()
 
-    BUILD.mkdir(parents=True, exist_ok=True)
-    archive = BUILD / f"{REVISION}.tar.gz"
-
-    if not archive.exists():
-        url = f"https://codeload.github.com/RetroAchievements/rcheevos/tar.gz/{REVISION}"
-
-        with urllib.request.urlopen(url, timeout=60) as response:
-            data = response.read()
-    else:
-        data = archive.read_bytes()
-
-    if hashlib.sha256(data).hexdigest() != ARCHIVE_SHA256:
-        raise SystemExit("rcheevos archive checksum mismatch; refusing to compile")
-
-    archive.write_bytes(data)
-
-    # Re-extract verified bytes on every run; never compile a modified cached tree.
-    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as source:
-        source.extractall(BUILD, filter="data")
-
-    source = BUILD / f"rcheevos-{REVISION}"
-    binary = BUILD / "rc-hash"
-    subprocess.run(
-        [
-            *shlex.split(os.environ.get("CC", "cc")),
-            "-std=c99", "-O2", "-D_POSIX_C_SOURCE=200809L",
-            "-include", "strings.h",
-            "-DRC_HASH_NO_ENCRYPTED", "-DRC_HASH_NO_ZIP",
-            "-I", str(source / "include"),
-            str(ROOT / "tests" / "reference" / "hash.c"),
-            str(source / "src" / "rc_compat.c"),
-            *(str(source / "src" / "rhash" / name) for name in (
-                "hash.c", "hash_disc.c", "hash_rom.c", "cdreader.c", "md5.c",
-            )),
-            "-o", str(binary),
-        ],
-        check=True,
-        cwd=ROOT,
-    )
+    binary = build_reference()
 
     print(f"Comparing against rcheevos {REVISION} (verified SHA-256)", flush=True)
 

@@ -190,6 +190,40 @@ fn malformed_metadata_for_one_platform_does_not_mask_another_platforms_evidence(
 }
 
 #[test]
+fn rejected_psp_directory_does_not_poison_ps2_boot_subdirectory() {
+    for declared_size in [u32::MAX, (64 << 20) + 2048] {
+        let iso = write_iso(vec![
+            IsoFile::new(
+                "SYSTEM.CNF",
+                b"BOOT2 = cdrom0:\\ZZBOOT\\SLUS_999.99;1\n".to_vec(),
+            ),
+            IsoFile::new("ZZBOOT/SLUS_999.99", b"\x7fELF".to_vec()),
+            IsoFile::new("PSP_GAME/PARAM.SFO", b"\0PSF".to_vec()),
+        ]);
+        let expected = game_info_with_platform(iso.path(), Platform::PlayStation2).unwrap();
+        let image = std::fs::read(iso.path()).unwrap();
+        let mut position = 20 * 2048;
+        loop {
+            let length = usize::from(image[position]);
+            assert_ne!(length, 0, "fixture contains PSP_GAME directory");
+            let name_length = usize::from(image[position + 32]);
+            if &image[position + 33..position + 33 + name_length] == b"PSP_GAME" {
+                break;
+            }
+            position += length;
+        }
+        iso.overwrite(position as u64 + 10, &declared_size.to_le_bytes());
+        iso.overwrite(position as u64 + 14, &declared_size.to_be_bytes());
+
+        assert_eq!(game_info(iso.path()).unwrap(), expected);
+        assert!(
+            generate_hash_with_platform(iso.path(), Platform::PlayStationPortable)
+                .is_err_and(|error| error.kind() == ErrorKind::LimitExceeded)
+        );
+    }
+}
+
+#[test]
 fn ps1_rejects_missing_header_selected_bytes() {
     let mut executable = ps1_executable();
     executable[0x1c..0x20].copy_from_slice(&2048u32.to_le_bytes());

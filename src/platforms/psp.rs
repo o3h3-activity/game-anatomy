@@ -70,12 +70,11 @@ fn hash_psp_iso(iso: &mut TargetedIso<'_>) -> Result<String, HashError> {
 
 fn psp_serial(iso: &mut TargetedIso<'_>) -> Option<String> {
     let param = iso.find_file("PSP_GAME/PARAM.SFO").ok()??;
+    let length = param.size.min(MAX_INPUT_BYTES);
 
-    let data = iso
-        .read_entry(&param, param.size.min(MAX_INPUT_BYTES))
-        .ok()?;
-
-    serial::sfo_serial(&data)
+    serial::sfo_serial(length, |offset, buffer| {
+        iso.read_entry_at(&param, offset, buffer)
+    })
 }
 
 fn stream_psp_entry(

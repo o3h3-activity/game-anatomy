@@ -86,6 +86,8 @@ pub const ISO_SECTOR: usize = 2048;
 const RAW_SECTOR: usize = 2352;
 const SUBCHANNEL_SECTOR: usize = 2448;
 const COOKED_STREAM_CHUNK: usize = ISO_SECTOR * 32;
+const RAW_STREAM_SECTORS: usize = 32;
+const RAW_STREAM_CHUNK: usize = SUBCHANNEL_SECTOR * RAW_STREAM_SECTORS;
 
 const SYNC: [u8; 12] = [
     0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00,
@@ -556,6 +558,10 @@ impl DiscImage {
             ));
         }
 
+        if size == 0 {
+            return Ok(0);
+        }
+
         if self.layout.sector_size == ISO_SECTOR && self.layout.data_offset == 0 {
             let offset = self.byte_offset(lba, "extent")?;
             self.file.seek(SeekFrom::Start(offset))?;
@@ -572,18 +578,33 @@ impl DiscImage {
             return Ok(size);
         }
 
-        let mut sector = [0u8; ISO_SECTOR];
-        let mut remaining = size;
-        let mut current_lba = lba;
+        let offset = self.byte_offset(lba, "extent")? - self.layout.data_offset as u64;
+        self.file.seek(SeekFrom::Start(offset))?;
 
-        while remaining != 0 {
-            let offset = self.byte_offset(current_lba, "extent")?;
-            self.file.seek(SeekFrom::Start(offset))?;
-            self.file.read_exact(&mut sector)?;
-            let take = remaining.min(ISO_SECTOR as u64) as usize;
-            feed(&sector[..take]);
-            remaining -= take as u64;
-            current_lba += 1;
+        if sectors == 1 {
+            let mut sector = [0u8; SUBCHANNEL_SECTOR];
+            self.file
+                .read_exact(&mut sector[..self.layout.sector_size])?;
+            feed(&sector[self.layout.data_offset..self.layout.data_offset + size as usize]);
+            return Ok(size);
+        }
+
+        let mut bytes = [0u8; RAW_STREAM_CHUNK];
+        let mut remaining = size;
+        let mut remaining_sectors = sectors;
+
+        while remaining_sectors != 0 {
+            let batch_sectors = remaining_sectors.min(RAW_STREAM_SECTORS as u64) as usize;
+            let batch_bytes = batch_sectors * self.layout.sector_size;
+            self.file.read_exact(&mut bytes[..batch_bytes])?;
+
+            for sector in bytes[..batch_bytes].chunks_exact(self.layout.sector_size) {
+                let take = remaining.min(ISO_SECTOR as u64) as usize;
+                feed(&sector[self.layout.data_offset..self.layout.data_offset + take]);
+                remaining -= take as u64;
+            }
+
+            remaining_sectors -= batch_sectors as u64;
         }
 
         Ok(size)
@@ -648,6 +669,40 @@ mod tests {
     fn ranges(cue: &str, selected: usize, file_size: u64) -> Result<TrackByteRange, Error> {
         let sheet = CueSheet::parse(cue.as_bytes()).expect("CUE sheet parses");
         track_byte_range(&sheet.files[0].tracks, selected, file_size)
+    }
+
+    fn raw_payload_byte(logical_sector: usize, byte: usize) -> u8 {
+        (logical_sector as u8)
+            .wrapping_mul(31)
+            .wrapping_add((byte as u8).wrapping_mul(17))
+            .wrapping_add((byte >> 8) as u8)
+    }
+
+    fn raw_cue_fixture(label: &str, mode: &str, layout: Layout, data_sectors: usize) -> PathBuf {
+        let dir = temp_dir(label);
+        let data_start = RAW_SECTOR;
+        let mut bytes = vec![0xA5; data_start + data_sectors * layout.sector_size + RAW_SECTOR];
+
+        for logical_sector in 0..data_sectors {
+            let sector_start = data_start + logical_sector * layout.sector_size;
+            bytes[sector_start..sector_start + layout.sector_size].fill(0x5C);
+
+            for byte in 0..ISO_SECTOR {
+                bytes[sector_start + layout.data_offset + byte] =
+                    raw_payload_byte(logical_sector, byte);
+            }
+        }
+
+        std::fs::write(dir.join("disc.bin"), bytes).expect("write raw bin");
+        std::fs::write(
+            dir.join("disc.cue"),
+            format!(
+                "FILE \"disc.bin\" BINARY\nTRACK 01 AUDIO\nINDEX 01 00:00:00\nTRACK 02 {mode}\nINDEX 01 00:00:01\nTRACK 03 AUDIO\nINDEX 01 00:00:{:02}\n",
+                data_sectors + 1
+            ),
+        )
+        .expect("write raw cue");
+        dir
     }
 
     #[test]
@@ -726,5 +781,93 @@ mod tests {
             error.to_string().contains("disc.cue: CUE line 4"),
             "{error}"
         );
+    }
+    #[test]
+    fn raw_extent_streams_layouts_across_batches_and_cue_track_bounds() {
+        const DATA_SECTORS: usize = RAW_STREAM_SECTORS + 2;
+        const FULL_SIZE: usize = DATA_SECTORS * ISO_SECTOR;
+        const PARTIAL_SIZE: usize = RAW_STREAM_SECTORS * ISO_SECTOR + 731;
+
+        for (mode, layout) in [
+            ("MODE1/2336", MODE1_2336),
+            ("MODE1/2352", MODE1_2352),
+            ("MODE1/2448", MODE1_2448),
+            ("MODE2/2336", MODE2_2336),
+            ("MODE2/2352", MODE2_2352),
+            ("MODE2/2448", MODE2_2448),
+        ] {
+            let dir = raw_cue_fixture("raw-layout", mode, layout, DATA_SECTORS);
+            let mut image = DiscImage::open(&dir.join("disc.cue"))
+                .unwrap_or_else(|error| panic!("{mode} image rejected: {error}"));
+            let mut actual = Vec::new();
+            let expected = (0..FULL_SIZE)
+                .map(|byte| raw_payload_byte(byte / ISO_SECTOR, byte % ISO_SECTOR))
+                .collect::<Vec<_>>();
+
+            assert_eq!(image.sector_count, DATA_SECTORS as u64, "{mode}");
+            assert_eq!(
+                image
+                    .stream_extent(0, FULL_SIZE as u64, |chunk| actual.extend_from_slice(chunk))
+                    .unwrap_or_else(|error| panic!("{mode} full extent failed: {error}")),
+                FULL_SIZE as u64
+            );
+            assert_eq!(actual, expected, "{mode}");
+
+            actual.clear();
+            assert_eq!(
+                image
+                    .stream_extent(0, PARTIAL_SIZE as u64, |chunk| actual
+                        .extend_from_slice(chunk))
+                    .unwrap_or_else(|error| panic!("{mode} partial extent failed: {error}")),
+                PARTIAL_SIZE as u64
+            );
+            assert_eq!(actual, expected[..PARTIAL_SIZE], "{mode}");
+
+            let error = image
+                .stream_extent(DATA_SECTORS as u64 - 1, ISO_SECTOR as u64 + 1, |_| {})
+                .expect_err("extent may not cross the selected track end");
+            assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof, "{mode}");
+
+            let mut fed = false;
+            assert_eq!(
+                image
+                    .stream_extent(DATA_SECTORS as u64, 0, |_| fed = true)
+                    .expect("empty extent at track end"),
+                0,
+                "{mode}"
+            );
+            assert!(!fed, "{mode}");
+
+            let error = image
+                .stream_extent(DATA_SECTORS as u64 + 1, 0, |_| {})
+                .expect_err("empty extent past track end");
+            assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof, "{mode}");
+
+            drop(image);
+            std::fs::remove_dir_all(dir).expect("remove raw fixture");
+        }
+    }
+
+    #[test]
+    fn raw_extent_reports_byte_offset_overflow() {
+        let dir = temp_dir("raw-extent-overflow");
+        let path = dir.join("disc.bin");
+        std::fs::write(&path, []).expect("write empty image");
+        let file = File::open(&path).expect("open empty image");
+        let mut image = DiscImage {
+            image_path: path,
+            layout: MODE2_2352,
+            sector_count: 1,
+            data_start: u64::MAX,
+            file,
+        };
+
+        let error = image
+            .stream_extent(0, 1, |_| {})
+            .expect_err("overflowing byte offset");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+
+        drop(image);
+        std::fs::remove_dir_all(dir).expect("remove overflow fixture");
     }
 }
