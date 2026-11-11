@@ -3,7 +3,7 @@ mod compatibility;
 
 use common::{IsoFile, write_bytes, write_iso, write_mode2_2448_iso};
 use game_anatomy::{
-    GameInfo, Platform, game_info, game_info_with_platform, generate_hash,
+    ErrorKind, GameInfo, Platform, game_info, game_info_with_platform, generate_hash,
     generate_hash_with_platform,
 };
 
@@ -22,6 +22,14 @@ fn ps2_files() -> Vec<IsoFile> {
         IsoFile::new("SYSTEM.CNF", b"BOOT2 = cdrom0:\\SLUS_999.99;1\n".to_vec()),
         IsoFile::new("SLUS_999.99", executable),
     ]
+}
+
+#[test]
+fn unsupported_platform_selector_has_a_typed_error() {
+    assert_eq!(
+        "unknown".parse::<Platform>().unwrap_err().kind(),
+        ErrorKind::InvalidPlatform
+    );
 }
 
 #[test]
@@ -147,7 +155,38 @@ fn hash_ignores_unused_path_table_but_rejects_truncated_selected_content() {
     );
 
     iso.truncate_file("SLUS_999.99", 2047);
-    assert!(generate_hash(iso.path()).is_err());
+    assert_eq!(
+        generate_hash(iso.path()).unwrap_err().kind(),
+        ErrorKind::TruncatedContent
+    );
+}
+
+#[test]
+fn malformed_iso_probe_preserves_its_error_kind() {
+    let iso = write_iso(ps2_files());
+    // The PVD is valid; corruption is encountered only while probing the root directory.
+    iso.overwrite(20 * 2048, &[1]);
+
+    assert_eq!(
+        generate_hash(iso.path()).unwrap_err().kind(),
+        ErrorKind::MalformedMedia
+    );
+}
+
+#[test]
+fn malformed_metadata_for_one_platform_does_not_mask_another_platforms_evidence() {
+    let mut files = ps2_files();
+    files.push(IsoFile::new("PSP_GAME/PARAM.SFO", b"\0PSF".to_vec()));
+    let iso = write_iso(files);
+    // Directories occupy LBAs from 20 in sorted order: root, then PSP_GAME.
+    iso.overwrite(21 * 2048, &[1]);
+
+    let ps2 = game_info_with_platform(iso.path(), Platform::PlayStation2).unwrap();
+    assert_eq!(game_info(iso.path()).unwrap(), ps2);
+    assert!(
+        generate_hash_with_platform(iso.path(), Platform::PlayStationPortable)
+            .is_err_and(|error| error.kind() == ErrorKind::MalformedMedia)
+    );
 }
 
 #[test]
@@ -168,7 +207,10 @@ fn missing_psp_file_and_ambiguous_console_evidence_emit_no_hash() {
     files.push(IsoFile::new("PSX.EXE", ps1_executable()));
     let ambiguous = write_iso(files);
 
-    assert!(generate_hash(ambiguous.path()).is_err());
+    assert_eq!(
+        generate_hash(ambiguous.path()).unwrap_err().kind(),
+        ErrorKind::AmbiguousPlatform
+    );
 }
 
 #[test]

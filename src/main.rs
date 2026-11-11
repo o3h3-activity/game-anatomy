@@ -1,3 +1,5 @@
+use std::error::Error;
+use std::fmt::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -22,6 +24,19 @@ fn supported_selectors(separator: &str) -> String {
     }
 
     selectors
+}
+
+/// Render `error` followed by each `source()` cause, which messages omit.
+fn error_report(error: &dyn Error) -> String {
+    let mut report = error.to_string();
+    let mut source = error.source();
+
+    while let Some(cause) = source {
+        let _ = write!(report, ": {cause}");
+        source = cause.source();
+    }
+
+    report
 }
 
 fn usage() -> String {
@@ -83,7 +98,7 @@ fn run() -> Result<(), String> {
         Some(platform) => generate_hash_with_platform(&path, platform),
         None => generate_hash(&path),
     }
-    .map_err(|error| error.to_string())?;
+    .map_err(|error| error_report(&error))?;
 
     println!("{md5}");
 

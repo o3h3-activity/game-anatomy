@@ -1,6 +1,4 @@
-use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
 
 const MAX_SFO_BYTES: u64 = 64 * 1024 * 1024;
 const SFO_HEADER_SIZE: usize = 20;
@@ -10,9 +8,7 @@ const PBP_HEADER_SIZE: usize = 40;
 
 /// Returns the final boot filename component without interpreting it.
 pub(crate) fn console_serial(name: &str) -> Option<String> {
-    name.rsplit(|character| character == '/' || character == '\\')
-        .next()
-        .map(str::to_owned)
+    name.rsplit(['/', '\\']).next().map(str::to_owned)
 }
 
 /// Extracts the raw `DISC_ID` string from a PARAM.SFO payload.
@@ -73,9 +69,8 @@ pub(crate) fn sfo_serial(data: &[u8]) -> Option<String> {
 
 /// Reads the PARAM.SFO section of a PBP without loading the rest of the
 /// container.
-pub(crate) fn pbp_serial(path: &Path) -> Option<String> {
-    let mut file = File::open(path).ok()?;
-    let file_length = file.metadata().ok()?.len();
+pub(crate) fn pbp_serial<R: Read + Seek>(file: &mut R, file_length: u64) -> Option<String> {
+    file.rewind().ok()?;
 
     if file_length < PBP_HEADER_SIZE as u64 {
         return None;
@@ -134,11 +129,9 @@ fn nul_terminated(data: &[u8]) -> Option<&[u8]> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::io::Cursor;
 
     use super::{PBP_HEADER_SIZE, console_serial, pbp_serial, sfo_serial};
-
-    static TEMP_FILE_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
     #[test]
     fn console_serial_returns_the_raw_final_path_component() {
@@ -182,11 +175,9 @@ mod tests {
     #[test]
     fn pbp_serial_reads_only_the_param_sfo_section() {
         let sfo = sfo_with_disc_id("raw/PBP id");
-        let path = temporary_path("valid");
-        std::fs::write(&path, pbp_with_offsets(&sfo, None)).unwrap();
-
-        let serial = pbp_serial(&path);
-        std::fs::remove_file(path).unwrap();
+        let bytes = pbp_with_offsets(&sfo, None);
+        let size = bytes.len() as u64;
+        let serial = pbp_serial(&mut Cursor::new(bytes), size);
 
         assert_eq!(serial, Some("raw/PBP id".to_owned()));
     }
@@ -194,15 +185,9 @@ mod tests {
     #[test]
     fn pbp_serial_rejects_nonmonotonic_section_offsets() {
         let sfo = sfo_with_disc_id("SLUS12345");
-        let path = temporary_path("malformed");
-        std::fs::write(
-            &path,
-            pbp_with_offsets(&sfo, Some([40, 39, 40, 40, 40, 40, 40, 40])),
-        )
-        .unwrap();
-
-        let serial = pbp_serial(&path);
-        std::fs::remove_file(path).unwrap();
+        let bytes = pbp_with_offsets(&sfo, Some([40, 39, 40, 40, 40, 40, 40, 40]));
+        let size = bytes.len() as u64;
+        let serial = pbp_serial(&mut Cursor::new(bytes), size);
 
         assert_eq!(serial, None);
     }
@@ -255,14 +240,5 @@ mod tests {
         pbp.extend_from_slice(sfo);
 
         pbp
-    }
-
-    fn temporary_path(label: &str) -> std::path::PathBuf {
-        let counter = TEMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
-
-        std::env::temp_dir().join(format!(
-            "game-anatomy-serial-{label}-{}-{counter}.pbp",
-            std::process::id()
-        ))
     }
 }

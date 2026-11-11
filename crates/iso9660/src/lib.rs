@@ -6,7 +6,69 @@
 //! interleaved files are supported.
 
 use std::collections::{BTreeMap, HashMap};
+use std::fmt;
 use std::io;
+use std::sync::Arc;
+
+/// Categories of ISO 9660 parsing and storage failures.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ErrorKind {
+    Io,
+    Malformed,
+    Unsupported,
+    Truncated,
+    LimitExceeded,
+}
+
+/// An ISO 9660 parsing or storage failure.
+#[derive(Clone, Debug)]
+pub struct Error {
+    kind: ErrorKind,
+    message: String,
+    source: Option<Arc<io::Error>>,
+}
+
+impl Error {
+    fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
+        Self {
+            kind,
+            message: message.into(),
+            source: None,
+        }
+    }
+
+    fn io(context: impl Into<String>, source: io::Error) -> Self {
+        let kind = match source.kind() {
+            io::ErrorKind::UnexpectedEof => ErrorKind::Truncated,
+            io::ErrorKind::InvalidData => ErrorKind::Malformed,
+            io::ErrorKind::FileTooLarge => ErrorKind::LimitExceeded,
+            _ => ErrorKind::Io,
+        };
+
+        Self {
+            kind,
+            message: context.into(),
+            source: Some(Arc::new(source)),
+        }
+    }
+
+    /// Return the category of this failure.
+    pub fn kind(&self) -> ErrorKind {
+        self.kind
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.source.as_deref().map(|source| source as _)
+    }
+}
 
 /// Logical ISO 9660 sector size in bytes.
 pub const ISO_SECTOR: usize = 2048;
@@ -50,14 +112,14 @@ fn le32(bytes: &[u8]) -> u32 {
 ///
 /// Returns an error when sector 16 holds no descriptor, a descriptor is
 /// unreadable, or the primary root directory record is malformed.
-pub fn read_root<S: SectorSource>(disc: &mut S) -> Result<Option<DirEntry>, String> {
+pub fn read_root<S: SectorSource>(disc: &mut S) -> Result<Option<DirEntry>, Error> {
     let mut root = None;
     let mut found_descriptor = false;
 
     for lba in 16..80 {
         let sector = disc
             .read_lba(lba)
-            .map_err(|error| format!("read VD @{lba}: {error}"))?;
+            .map_err(|error| Error::io(format!("read VD @{lba}"), error))?;
 
         if &sector[1..6] != b"CD001" {
             break;
@@ -80,18 +142,22 @@ pub fn read_root<S: SectorSource>(disc: &mut S) -> Result<Option<DirEntry>, Stri
     }
 
     if !found_descriptor {
-        return Err("no ISO 9660 volume descriptors found at sector 16".into());
+        return Err(Error::new(
+            ErrorKind::Unsupported,
+            "no ISO 9660 volume descriptors found at sector 16",
+        ));
     }
 
     Ok(root)
 }
 
-fn parse_primary_root(sector: &[u8; ISO_SECTOR]) -> Result<DirEntry, String> {
+fn parse_primary_root(sector: &[u8; ISO_SECTOR]) -> Result<DirEntry, Error> {
     let root_len = usize::from(sector[156]);
 
     if root_len != 34 {
-        return Err(format!(
-            "PVD root directory record has length {root_len}, expected 34"
+        return Err(Error::new(
+            ErrorKind::Malformed,
+            format!("PVD root directory record has length {root_len}, expected 34"),
         ));
     }
 
@@ -182,7 +248,12 @@ impl DirEntry {
                         lba = lba
                             .checked_add(unit_take.div_ceil(ISO_SECTOR as u64))
                             .and_then(|next| next.checked_add(u64::from(extent.interleave_gap)))
-                            .ok_or_else(|| io::Error::other("interleaved extent overflow"))?;
+                            .ok_or_else(|| {
+                                io::Error::new(
+                                    io::ErrorKind::InvalidData,
+                                    format!("{} interleaved extent overflows", self.name),
+                                )
+                            })?;
                     }
                 }
             }
@@ -209,7 +280,7 @@ impl DirEntry {
     pub fn read<S: SectorSource>(&self, disc: &mut S, size: u64) -> io::Result<Vec<u8>> {
         if size > MAX_BUFFERED_EXTENT {
             return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
+                io::ErrorKind::FileTooLarge,
                 format!("refusing to buffer a {size}-byte ISO extent"),
             ));
         }
@@ -238,18 +309,21 @@ impl DirEntry {
     }
 }
 
-fn parse_dir_record(record: &[u8]) -> Result<DirEntry, String> {
+fn parse_dir_record(record: &[u8]) -> Result<DirEntry, Error> {
     if record.len() < 33 {
-        return Err(format!(
-            "directory record too short ({} bytes)",
-            record.len()
+        return Err(Error::new(
+            ErrorKind::Malformed,
+            format!("directory record too short ({} bytes)", record.len()),
         ));
     }
 
     let name_len = usize::from(record[32]);
 
     if 33 + name_len > record.len() {
-        return Err("directory record name overruns record".into());
+        return Err(Error::new(
+            ErrorKind::Malformed,
+            "directory record name overruns record",
+        ));
     }
 
     let name = match name_len {
@@ -260,11 +334,14 @@ fn parse_dir_record(record: &[u8]) -> Result<DirEntry, String> {
     };
 
     let extent_lba = le32(&record[2..6]);
-
     let lba = extent_lba
         .checked_add(u32::from(record[1]))
-        .ok_or_else(|| format!("extended-attribute LBA overflow for {name}"))?;
-
+        .ok_or_else(|| {
+            Error::new(
+                ErrorKind::Malformed,
+                format!("extended-attribute LBA overflow for {name}"),
+            )
+        })?;
     let extent_size = le32(&record[10..14]);
 
     Ok(DirEntry {
@@ -284,11 +361,10 @@ fn read_dir_extent<S: SectorSource>(
     disc: &mut S,
     directory: &DirEntry,
     parsed_records: &mut usize,
-) -> Result<Vec<DirEntry>, String> {
+) -> Result<Vec<DirEntry>, Error> {
     let bytes = directory
         .read(disc, directory.size)
-        .map_err(|error| error.to_string())?;
-
+        .map_err(|error| Error::io(format!("read directory {}", directory.name), error))?;
     let mut entries: Vec<DirEntry> = Vec::new();
     let mut position = 0;
 
@@ -302,36 +378,38 @@ fn read_dir_extent<S: SectorSource>(
         }
 
         if position % ISO_SECTOR + len > ISO_SECTOR || position + len > bytes.len() {
-            return Err(format!(
-                "malformed directory record @offset {position} (len {len})"
+            return Err(Error::new(
+                ErrorKind::Malformed,
+                format!("malformed directory record @offset {position} (len {len})"),
             ));
         }
 
         if *parsed_records >= MAX_PARSED_DIRECTORY_RECORDS {
-            return Err(format!(
-                "ISO directory records exceed {MAX_PARSED_DIRECTORY_RECORDS}"
+            return Err(Error::new(
+                ErrorKind::LimitExceeded,
+                format!("ISO directory records exceed {MAX_PARSED_DIRECTORY_RECORDS}"),
             ));
         }
 
         *parsed_records += 1;
-
         let entry = parse_dir_record(&bytes[position..position + len])?;
 
         if let Some(last) = entries.last_mut()
             && last.flags & 0x80 != 0
         {
             if last.name != entry.name {
-                return Err(format!(
-                    "multi-extent file {} is missing its next extent",
-                    last.name
+                return Err(Error::new(
+                    ErrorKind::Malformed,
+                    format!("multi-extent file {} is missing its next extent", last.name),
                 ));
             }
 
-            last.size = last
-                .size
-                .checked_add(entry.size)
-                .ok_or_else(|| format!("multi-extent size overflow for {}", entry.name))?;
-
+            last.size = last.size.checked_add(entry.size).ok_or_else(|| {
+                Error::new(
+                    ErrorKind::Malformed,
+                    format!("multi-extent size overflow for {}", entry.name),
+                )
+            })?;
             last.extents.extend(entry.extents);
             last.flags = entry.flags;
             position += len;
@@ -344,9 +422,12 @@ fn read_dir_extent<S: SectorSource>(
     }
 
     if entries.last().is_some_and(|entry| entry.flags & 0x80 != 0) {
-        return Err(format!(
-            "multi-extent file {} ends without a final extent",
-            entries.last().expect("last entry exists").name
+        return Err(Error::new(
+            ErrorKind::Malformed,
+            format!(
+                "multi-extent file {} ends without a final extent",
+                entries.last().expect("last entry exists").name
+            ),
         ));
     }
 
@@ -376,15 +457,21 @@ struct DirectoryBudget {
 }
 
 impl DirectoryBudget {
-    fn consume_directory(&mut self, entry: &DirEntry) -> Result<(), String> {
+    fn consume_directory(&mut self, entry: &DirEntry) -> Result<(), Error> {
         self.directory_bytes = self
             .directory_bytes
             .checked_add(entry.size)
-            .ok_or_else(|| "ISO cumulative directory size overflows".to_string())?;
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorKind::LimitExceeded,
+                    "ISO cumulative directory size overflows",
+                )
+            })?;
 
         if self.directory_bytes > MAX_DIRECTORY_BYTES {
-            return Err(format!(
-                "ISO cumulative directory bytes exceed {MAX_DIRECTORY_BYTES}"
+            return Err(Error::new(
+                ErrorKind::LimitExceeded,
+                format!("ISO cumulative directory bytes exceed {MAX_DIRECTORY_BYTES}"),
             ));
         }
 
@@ -400,9 +487,12 @@ impl DirectoryBudget {
                     .next()
                     .is_some_and(|(next_start, _)| *next_start < end)
             {
-                return Err(format!(
-                    "directory {} overlaps a previously declared directory sector range {start}..{end}",
-                    entry.name
+                return Err(Error::new(
+                    ErrorKind::Malformed,
+                    format!(
+                        "directory {} overlaps a previously declared directory sector range {start}..{end}",
+                        entry.name
+                    ),
                 ));
             }
 
@@ -413,7 +503,7 @@ impl DirectoryBudget {
     }
 }
 
-fn directory_physical_ranges(entry: &DirEntry) -> Result<Vec<(u64, u64)>, String> {
+fn directory_physical_ranges(entry: &DirEntry) -> Result<Vec<(u64, u64)>, Error> {
     let mut remaining = entry.size;
     let mut ranges = Vec::new();
 
@@ -426,9 +516,9 @@ fn directory_physical_ranges(entry: &DirEntry) -> Result<Vec<(u64, u64)>, String
 
         if extent.file_unit_size == 0 {
             if extent.interleave_gap != 0 {
-                return Err(format!(
-                    "{} has an interleave gap without a file unit",
-                    entry.name
+                return Err(Error::new(
+                    ErrorKind::Malformed,
+                    format!("{} has an interleave gap without a file unit", entry.name),
                 ));
             }
 
@@ -451,7 +541,12 @@ fn directory_physical_ranges(entry: &DirEntry) -> Result<Vec<(u64, u64)>, String
                     lba = lba
                         .checked_add(unit_take.div_ceil(ISO_SECTOR as u64))
                         .and_then(|next| next.checked_add(u64::from(extent.interleave_gap)))
-                        .ok_or_else(|| "interleaved directory extent overflow".to_string())?;
+                        .ok_or_else(|| {
+                            Error::new(
+                                ErrorKind::Malformed,
+                                "interleaved directory extent overflow",
+                            )
+                        })?;
                 }
             }
         }
@@ -460,20 +555,23 @@ fn directory_physical_ranges(entry: &DirEntry) -> Result<Vec<(u64, u64)>, String
     }
 
     if remaining != 0 {
-        return Err(format!(
-            "{} is missing {remaining} declared directory bytes",
-            entry.name
+        return Err(Error::new(
+            ErrorKind::Malformed,
+            format!(
+                "{} is missing {remaining} declared directory bytes",
+                entry.name
+            ),
         ));
     }
 
     Ok(ranges)
 }
 
-fn push_sector_range(ranges: &mut Vec<(u64, u64)>, start: u64, sectors: u64) -> Result<(), String> {
+fn push_sector_range(ranges: &mut Vec<(u64, u64)>, start: u64, sectors: u64) -> Result<(), Error> {
     if sectors != 0 {
         let end = start
             .checked_add(sectors)
-            .ok_or_else(|| "directory sector range overflows".to_string())?;
+            .ok_or_else(|| Error::new(ErrorKind::Malformed, "directory sector range overflows"))?;
 
         ranges.push((start, end));
     }
@@ -485,7 +583,7 @@ fn push_sector_range(ranges: &mut Vec<(u64, u64)>, start: u64, sectors: u64) -> 
 pub struct TargetedIso<'a, S> {
     disc: &'a mut S,
     root: DirEntry,
-    directories: HashMap<DirectoryKey, Result<Vec<DirEntry>, String>>,
+    directories: HashMap<DirectoryKey, Result<Vec<DirEntry>, Error>>,
     budget: DirectoryBudget,
 }
 
@@ -506,7 +604,7 @@ impl<'a, S: SectorSource> TargetedIso<'a, S> {
     /// # Errors
     ///
     /// Returns an error for malformed directories or an exceeded metadata budget.
-    pub fn find_file(&mut self, wanted: &str) -> Result<Option<DirEntry>, String> {
+    pub fn find_file(&mut self, wanted: &str) -> Result<Option<DirEntry>, Error> {
         let components: Vec<_> = wanted
             .trim_start_matches(['/', '\\'])
             .split(['/', '\\'])
@@ -521,8 +619,11 @@ impl<'a, S: SectorSource> TargetedIso<'a, S> {
 
         for (index, component) in components.iter().enumerate() {
             if index >= MAX_DIRECTORY_DEPTH {
-                return Err(format!(
-                    "ISO directory depth exceeds {MAX_DIRECTORY_DEPTH} levels while resolving {wanted}"
+                return Err(Error::new(
+                    ErrorKind::LimitExceeded,
+                    format!(
+                        "ISO directory depth exceeds {MAX_DIRECTORY_DEPTH} levels while resolving {wanted}"
+                    ),
                 ));
             }
 
@@ -583,23 +684,19 @@ impl<'a, S: SectorSource> TargetedIso<'a, S> {
         entry.first_sector(self.disc)
     }
 
-    fn read_directory(&mut self, entry: &DirEntry) -> Result<&[DirEntry], String> {
-        let key = DirectoryKey::from(entry);
-
-        if !self.directories.contains_key(&key) {
-            let entries = self
-                .budget
-                .consume_directory(entry)
-                .and_then(|()| read_dir_extent(self.disc, entry, &mut self.budget.parsed_records));
-
-            self.directories.insert(key.clone(), entries);
-        }
-
-        match self
+    fn read_directory(&mut self, entry: &DirEntry) -> Result<&[DirEntry], Error> {
+        let budget = &mut self.budget;
+        let disc = &mut *self.disc;
+        let cached = self
             .directories
-            .get(&key)
-            .expect("directory result was cached")
-        {
+            .entry(DirectoryKey::from(entry))
+            .or_insert_with(|| {
+                budget
+                    .consume_directory(entry)
+                    .and_then(|()| read_dir_extent(disc, entry, &mut budget.parsed_records))
+            });
+
+        match cached {
             Ok(entries) => Ok(entries),
             Err(error) => Err(error.clone()),
         }
@@ -614,4 +711,119 @@ fn component_matches(entry_name: &str, wanted: &str) -> bool {
     };
 
     entry_name.eq_ignore_ascii_case(wanted)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct TruncatedSource;
+
+    impl SectorSource for TruncatedSource {
+        fn read_lba(&mut self, _: u64) -> io::Result<[u8; ISO_SECTOR]> {
+            Err(io::Error::new(io::ErrorKind::UnexpectedEof, "short image"))
+        }
+
+        fn stream_extent<F>(&mut self, _: u64, _: u64, _: F) -> io::Result<u64>
+        where
+            F: FnMut(&[u8]),
+        {
+            Err(io::Error::new(io::ErrorKind::UnexpectedEof, "short image"))
+        }
+    }
+
+    #[test]
+    fn preserves_truncated_sector_source_errors() {
+        let error = match read_root(&mut TruncatedSource) {
+            Err(error) => error,
+            Ok(_) => panic!("truncated source unexpectedly produced a root"),
+        };
+
+        assert_eq!(error.kind(), ErrorKind::Truncated);
+        assert!(std::error::Error::source(&error).is_some());
+    }
+
+    #[test]
+    fn preserves_cached_directory_error_sources() {
+        let root = DirEntry {
+            name: String::from("."),
+            size: ISO_SECTOR as u64,
+            extents: vec![FileExtent {
+                lba: 0,
+                size: ISO_SECTOR as u32,
+                file_unit_size: 0,
+                interleave_gap: 0,
+            }],
+            flags: 0x02,
+        };
+        let mut source = TruncatedSource;
+        let mut iso = TargetedIso::new(&mut source, root.clone());
+        let first = match iso.read_directory(&root) {
+            Err(error) => error,
+            Ok(_) => panic!("truncated directory unexpectedly parsed"),
+        };
+        let second = match iso.read_directory(&root) {
+            Err(error) => error,
+            Ok(_) => panic!("cached truncated directory unexpectedly parsed"),
+        };
+
+        assert_eq!(first.kind(), ErrorKind::Truncated);
+        assert_eq!(second.kind(), ErrorKind::Truncated);
+        assert!(std::error::Error::source(&second).is_some());
+    }
+
+    struct BlankSource;
+
+    impl SectorSource for BlankSource {
+        fn read_lba(&mut self, _: u64) -> io::Result<[u8; ISO_SECTOR]> {
+            Ok([0; ISO_SECTOR])
+        }
+
+        fn stream_extent<F>(&mut self, _: u64, size: u64, mut feed: F) -> io::Result<u64>
+        where
+            F: FnMut(&[u8]),
+        {
+            feed(&vec![0; size as usize]);
+            Ok(size)
+        }
+    }
+
+    fn directory(size: u64) -> DirEntry {
+        DirEntry {
+            name: String::from("BIG"),
+            size,
+            extents: vec![FileExtent {
+                lba: 0,
+                size: u32::try_from(size).expect("test size fits an extent"),
+                file_unit_size: 0,
+                interleave_gap: 0,
+            }],
+            flags: 0x02,
+        }
+    }
+
+    #[test]
+    fn oversized_directory_is_a_limit_not_an_io_failure() {
+        let oversized = directory(MAX_BUFFERED_EXTENT + ISO_SECTOR as u64);
+        let mut source = BlankSource;
+        let mut iso = TargetedIso::new(&mut source, oversized.clone());
+
+        let error = iso
+            .read_directory(&oversized)
+            .err()
+            .expect("oversized directory must be refused");
+
+        assert_eq!(error.kind(), ErrorKind::LimitExceeded);
+    }
+
+    #[test]
+    fn refused_entry_buffers_report_limit_kind() {
+        let error =
+            match directory(ISO_SECTOR as u64).read(&mut BlankSource, MAX_BUFFERED_EXTENT + 1) {
+                Err(error) => error,
+                Ok(_) => panic!("oversized buffer unexpectedly allowed"),
+            };
+
+        assert_eq!(error.kind(), io::ErrorKind::FileTooLarge);
+    }
 }

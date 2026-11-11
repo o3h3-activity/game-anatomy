@@ -3,7 +3,9 @@ use std::path::Path;
 
 use super::check_reference;
 use crate::common::{file_crc32, write_bytes};
-use game_anatomy::{GameInfo, Platform, game_info, generate_hash, generate_hash_with_platform};
+use game_anatomy::{
+    ErrorKind, GameInfo, Platform, game_info, generate_hash, generate_hash_with_platform,
+};
 
 fn rom(header: usize, mode: u8, size: usize) -> Vec<u8> {
     let mut bytes = vec![0xa5; size];
@@ -210,10 +212,11 @@ fn snes_extension_hints_do_not_override_explicit_platform_selection() {
     }
 }
 
-/// Asserts automatic selection fails without the SNES reader accepting or erroring.
-fn assert_not_snes(path: &Path, context: &str) {
+/// Auto-detection must fail for a reason other than the SNES reader: a header
+/// probe that reads past EOF or mis-validates fields would surface as an
+/// SNES-specific error instead.
+fn assert_auto_detection_rejects(path: &Path, context: &str) {
     let error = generate_hash(path).expect_err(context).to_string();
-
     assert!(!error.contains("SNES"), "{context}: {error}");
 }
 
@@ -225,15 +228,15 @@ fn snes_ambiguous_extensions_require_internal_header_evidence() {
         let mut bytes = original.clone();
         bytes[0x7fc0 + field] = value;
         let image = write_bytes("bin", &bytes);
-        assert_not_snes(image.path(), &format!("invalid field {field:#x}"));
+        assert_auto_detection_rejects(image.path(), &format!("invalid field {field:#x}"));
     }
 
     let unknown = write_bytes("rom", &[0; 64 * 1024]);
-    assert_not_snes(unknown.path(), "signatureless .rom");
+    assert_auto_detection_rejects(unknown.path(), "signatureless .rom");
 
     // A header cut off by end-of-file must be skipped, not read past EOF.
     let truncated = write_bytes("bin", &original[..0x7fff]);
-    assert_not_snes(truncated.path(), "truncated header");
+    assert_auto_detection_rejects(truncated.path(), "truncated header");
 }
 
 #[test]
@@ -294,9 +297,18 @@ fn snes_caps_input_before_deciding_whether_to_skip_a_copier_header() {
 fn snes_rejects_missing_rom_payload_and_does_not_override_pbp_media() {
     let platform = "snes".parse().unwrap();
 
-    for bytes in [b"".as_slice(), &[0x42; 512], b"\0PBPnot a SNES cartridge"] {
+    for (bytes, kind) in [
+        (b"".as_slice(), ErrorKind::MissingContent),
+        (&[0x42; 512], ErrorKind::MissingContent),
+        (b"\0PBPnot a SNES cartridge", ErrorKind::UnsupportedMedia),
+    ] {
         let image = write_bytes("sfc", bytes);
-        assert!(generate_hash_with_platform(image.path(), platform).is_err());
+        assert_eq!(
+            generate_hash_with_platform(image.path(), platform)
+                .unwrap_err()
+                .kind(),
+            kind
+        );
     }
 
     // In automatic mode, PBP magic outranks the SNES extension hint.

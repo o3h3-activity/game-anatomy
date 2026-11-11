@@ -1,22 +1,11 @@
 //! Offline RetroAchievements-compatible game hashes with automatic or explicit platform selection.
 //!
-//! Supports PlayStation, PlayStation 2, PSP, Super Nintendo / Super Famicom,
-//! NES / Famicom, and Nintendo DS. The returned MD5 identifies platform-selected
-//! content, not necessarily the entire image or ROM.
-//! Streaming MD5 uses RustCrypto's `md-5` crate; lowercase encoding uses `hex`.
-//! MD5 is required for compatibility, not cryptographic integrity.
+//! Supports PlayStation, PlayStation 2, PlayStation Portable, Super Nintendo / Super
+//! Famicom, NES / Famicom, and Nintendo DS. The returned MD5 identifies
+//! platform-selected content, not necessarily the whole input file.
 //!
-//! The CLI accepts one file path and an optional `--platform ps1|ps2|psp|snes|nes|nds`:
-//!
-//! ```text
-//! cargo run --quiet -- "games/Tokyo Xtreme Racer 3.ISO"
-//! ```
-//!
-//! Successful output is only the lowercase MD5 followed by a newline. Errors
-//! go to stderr with a nonzero exit status and no hash on stdout.
-//! Supply an ISO, BIN, MDF, CUE sheet, PSP PBP, raw SNES/NES/DS ROM, IMG, or M3U playlist;
-//! for MDS/MDF pairs, use the MDF. Playlists select the first referenced game,
-//! not the playlist text.
+//! The command-line interface accepts one path and an optional `--platform` selector.
+//! Run `game-anatomy --help` for the catalog-derived list of selectors.
 //!
 //! # Python bindings
 //!
@@ -58,115 +47,56 @@
 //!
 //! # Platform selection
 //!
-//! Automatic, case-insensitive `.img` inputs use rcheevos' unmodified file-prefix hash
-//! of at most 64 MiB, before content detection. Metadata reports `platform="unknown"`,
-//! `serial=None`, and console ID `0`. No filesystem or game extraction is performed.
+//! Automatic, case-insensitive `.img` inputs use rcheevos' unmodified file-prefix
+//! hash of at most 64 MiB before content detection. They report an unknown platform.
 //! Explicit platform selection bypasses this IMG fallback.
 //!
-//! [`generate_hash`] and [`game_info`] use media contents or console-specific filename
-//! hints. Case-insensitive `.nds` selects Nintendo DS; `.nes`/`.fds` select NES;
-//! `.bs`/`.fig`/`.sfc`/`.smc`/`.swc` select SNES. Filename hints do not validate
-//! internal cartridge metadata and outrank NES/FDS header magic. Without a hint,
-//! NES/FDS header magic selects NES; outside automatic IMG selection, recognized
-//! PBP magic always selects PSP.
-//! Ambiguous `.bin`, `.rom`, and `.zip` extensions never select a console.
-//! SNES content detection checks internal LoROM, HiROM, ExLoROM, or ExHiROM headers.
-//! Use [`generate_hash_with_platform`] or [`game_info_with_platform`] when the
-//! platform is known but identifying evidence and filename hints are absent.
-//! Explicit selection overrides filename hints without auto-detection or fallback;
-//! it still requires that hasher's media and content. Only implemented platforms
-//! are selectable. Automatic generic hashing is limited to `.img`; other unknown
-//! formats, generic platform selectors, and ZIP extraction remain unsupported.
-//! The SNES hasher caps input at 64 MiB, then skips a 512-byte copier header if
-//! the selected size modulo 8192 is 512. It performs no deinterleaving or byte swapping.
-//! The NES hasher also caps input at 64 MiB before removing a 16-byte NES/FDS header,
-//! and removes it only when more than 16 bytes are present. iNES and NES 2.0 use
-//! the same algorithm: trainers and trailing data remain, declared sizes are ignored.
-//! Empty and header-only NES inputs are hashed as-is, matching rcheevos.
-//! Nintendo DS hashes the first 352 header bytes, the declared ARM9 and ARM7 code
-//! sections, then 2560 icon/banner bytes, zero-padding a short or missing banner.
-//! A recognized 512-byte SuperCard wrapper is skipped, including for section offsets.
-//! Combined ARM code sizes must not exceed 16 MiB; the ROM itself is not capped.
-//! Truncated headers or code sections are rejected. Nintendo DS selection requires
-//! a `.nds` filename hint or an explicit platform; logo/CRC validation is not required.
+//! [`generate_hash`] and [`game_info`] use media contents or console-specific
+//! filename hints. Nintendo DS `.nds`, NES `.nes`/`.fds`, and SNES
+//! `.bs`/`.fig`/`.sfc`/`.smc`/`.swc` hints select their respective hashers. Optical
+//! formats deliberately claim no ambiguous filename extensions. Explicit selection
+//! overrides hints without auto-detection or fallback.
 
+mod error;
 mod hash;
+mod input;
+mod media;
 mod platform;
+mod platforms;
+mod selection;
 mod serial;
+mod stream;
 
-use std::fmt;
 use std::path::Path;
 
-/// An input, format, detection, or selected-content read failure.
-#[derive(Debug)]
-pub struct HashError {
-    message: String,
-}
-
-impl HashError {
-    pub(crate) fn new(message: impl Into<String>) -> Self {
-        Self {
-            message: message.into(),
-        }
-    }
-}
-
-impl fmt::Display for HashError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.message)
-    }
-}
-
-impl std::error::Error for HashError {}
-
-impl From<String> for HashError {
-    fn from(message: String) -> Self {
-        Self::new(message)
-    }
-}
-
+pub use error::{ErrorKind, HashError};
 pub use platform::{GameInfo, Platform};
 
 /// Hash game content and return its platform, optional serial, and cartridge CRC32.
 ///
 /// PlayStation serials come from the resolved boot executable; PSP serials come
-/// from `DISC_ID` in PARAM.SFO (inside the ISO or PBP). Missing or malformed
-/// serial metadata yields `None` without preventing identity hashing.
-/// SNES, NES, DS, and generic IMG serials are `None`.
-/// SNES, NES (including FDS), and DS return a whole-file CRC32, including headers,
-/// wrappers, and padding stored in the file, with no size cap. Other platforms leave
-/// `file_crc32` as `None`.
-/// M3U inputs return metadata from the first game.
+/// from `DISC_ID` in PARAM.SFO. Missing serial metadata leaves [`GameInfo::serial`]
+/// as `None` without preventing identity hashing. Cartridge CRC32 metadata covers
+/// every byte of the resolved ROM file and is present only where supported.
 ///
 /// # Errors
 ///
-/// Returns the input, detection, and content errors described in [`generate_hash`].
-/// Cartridge CRC32 metadata additionally requires reading the complete ROM file.
+/// Returns a typed [`HashError`] for unreadable, malformed, unsupported, ambiguous,
+/// missing, or truncated input.
 pub fn game_info(input: &Path) -> Result<GameInfo, HashError> {
     hash::game_info(input, None)
 }
 
 /// Compute a lowercase, 32-character RetroAchievements-compatible MD5.
 ///
-/// Automatically selects PlayStation, PlayStation 2, PSP, SNES, NES, or Nintendo DS.
-/// Case-insensitive `.nds` selects DS, `.nes`/`.fds` select NES, and
-/// `.bs`/`.fig`/`.sfc`/`.smc`/`.swc` select SNES, even over NES/FDS header magic;
-/// other inputs use content detection before optical media.
-/// Automatic `.img` inputs instead use a generic, unmodified prefix hash of at most
-/// 64 MiB, without content detection; their platform is `unknown` and console ID is 0.
-/// Reads filesystem metadata and platform-selected content for optical media,
-/// or raw cartridge data for SNES/NES (up to 64 MiB, excluding recognized headers).
-/// Nintendo DS reads its header, declared ARM code, and zero-padded banner.
-/// Does not scan physical sectors, build reports, extract serials, calculate
-/// unrelated full-image integrity hashes, or access the network.
-/// M3U playlists resolve their first disc before detection and hashing, relative
-/// to the playlist's directory. Matches upstream's 1023-byte scan window,
-/// comment skipping, and trailing-whitespace trimming. Later entries are ignored.
+/// Automatically selects a supported platform from content and platform-specific
+/// filename hints. `.img` files use the generic prefix fallback and produce metadata
+/// with no platform when queried through [`game_info`].
 ///
 /// # Errors
 ///
-/// Returns an error for unreadable or unsupported media, ambiguous detection,
-/// empty/cyclic playlists, or missing/truncated selected content.
+/// Returns a typed [`HashError`] for unreadable, malformed, unsupported, ambiguous,
+/// missing, or truncated input.
 ///
 /// ```no_run
 /// use game_anatomy::generate_hash;
@@ -182,26 +112,21 @@ pub fn generate_hash(input: &Path) -> Result<String, HashError> {
 
 /// Hash game content using an explicitly selected platform and return metadata.
 ///
-/// Resolves M3U playlists before applying the selected hasher to the first disc.
-/// The platform is caller-supplied, not detected or verified as a console identity.
-/// Selection bypasses detection, including ambiguous evidence, but does not bypass
-/// media parsing or selected-content requirements. Never falls back to another
-/// platform or a generic file hash.
-/// NES, SNES, and DS include the whole-file CRC32 described in [`game_info`].
+/// Selection bypasses detection but not media parsing or selected-content
+/// requirements. It never falls back to another platform or a generic file hash.
 ///
 /// # Errors
 ///
-/// Returns an error for unreadable or unsupported media, empty/cyclic playlists,
-/// or missing/truncated content required by the selected algorithm. PBP inputs
-/// require [`Platform::PlayStationPortable`].
+/// Returns a typed [`HashError`] for unreadable, malformed, unsupported, missing,
+/// or truncated input.
 pub fn game_info_with_platform(input: &Path, platform: Platform) -> Result<GameInfo, HashError> {
     hash::game_info(input, Some(platform))
 }
 
 /// Compute a RetroAchievements-compatible MD5 using an explicitly selected platform.
 ///
-/// Uses the same selection policy and errors as [`game_info_with_platform`],
-/// without extracting serial metadata or computing a whole-file CRC32.
+/// Uses the same selection policy and errors as [`game_info_with_platform`], without
+/// extracting optional serial metadata or computing optional whole-file CRC32 values.
 pub fn generate_hash_with_platform(input: &Path, platform: Platform) -> Result<String, HashError> {
     hash::generate_hash(input, Some(platform))
 }

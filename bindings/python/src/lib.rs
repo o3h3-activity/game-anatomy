@@ -1,8 +1,24 @@
+use std::error::Error;
+use std::fmt::Write;
 use std::path::PathBuf;
 
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
+
+/// Render `error` followed by each `source()` cause, which messages omit.
+fn error_report(error: &dyn Error) -> String {
+    let mut report = error.to_string();
+    let mut source = error.source();
+
+    while let Some(cause) = source {
+        let _ = write!(report, ": {cause}");
+
+        source = cause.source();
+    }
+
+    report
+}
 
 /// Return platform, serial, identity_md5, and retroachievements_platform_id.
 /// NES, SNES, and DS additionally return file_crc32.
@@ -32,7 +48,7 @@ fn generate_hash(py: Python<'_>, path: PathBuf, platform: Option<&str>) -> PyRes
             Some(platform) => ::game_anatomy::game_info_with_platform(&path, platform),
             None => ::game_anatomy::game_info(&path),
         })
-        .map_err(|error| PyRuntimeError::new_err(error.to_string()))?;
+        .map_err(|error| PyRuntimeError::new_err(error_report(&error)))?;
 
     let platform_slug = info.platform_slug();
     let retroachievements_platform_id = info.retroachievements_platform_id();

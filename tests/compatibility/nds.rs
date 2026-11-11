@@ -1,6 +1,8 @@
 use super::check_reference;
 use crate::common::{file_crc32, write_bytes};
-use game_anatomy::{GameInfo, Platform, game_info, generate_hash, generate_hash_with_platform};
+use game_anatomy::{
+    ErrorKind, GameInfo, Platform, game_info, generate_hash, generate_hash_with_platform,
+};
 
 const ARM_LIMIT: usize = 16 * 1024 * 1024;
 
@@ -157,10 +159,20 @@ fn nds_accepts_the_arm_size_boundary_and_rejects_overflowing_sizes() {
     // Keep all declared code available so the size guard, not truncation, rejects it.
     image.overwrite(0x3c, &1_u32.to_le_bytes());
     image.overwrite((0x200 + ARM_LIMIT) as u64, &[0]);
-    assert!(generate_hash_with_platform(image.path(), Platform::NintendoDs).is_err());
+    assert_eq!(
+        generate_hash_with_platform(image.path(), Platform::NintendoDs)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::LimitExceeded
+    );
 
     image.overwrite(0x2c, &u32::MAX.to_le_bytes());
-    assert!(generate_hash_with_platform(image.path(), Platform::NintendoDs).is_err());
+    assert_eq!(
+        generate_hash_with_platform(image.path(), Platform::NintendoDs)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::LimitExceeded
+    );
 }
 
 #[test]
@@ -168,10 +180,20 @@ fn nds_rejects_truncated_headers_and_required_arm_data() {
     let platform = Platform::NintendoDs;
 
     let header = write_bytes("nds", &[0; 511]);
-    assert!(generate_hash_with_platform(header.path(), platform).is_err());
+    assert_eq!(
+        generate_hash_with_platform(header.path(), platform)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::TruncatedContent
+    );
 
     let missing_arm = write_bytes("nds", &rom(512, 0x200, 1, 0x200, 0, 0));
-    assert!(generate_hash_with_platform(missing_arm.path(), platform).is_err());
+    assert_eq!(
+        generate_hash_with_platform(missing_arm.path(), platform)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::TruncatedContent
+    );
 }
 
 #[test]

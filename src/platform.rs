@@ -1,7 +1,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-use crate::HashError;
+use crate::{ErrorKind, HashError};
 
 // Generate the enum and every metadata lookup from the same declarations.
 // No discriminant-to-array ordering invariant is imposed on future platforms.
@@ -81,6 +81,7 @@ impl FromStr for Platform {
                     .collect::<Vec<_>>()
                     .join(", ");
                 HashError::new(
+                    ErrorKind::InvalidPlatform,
                     format!("unsupported platform {value:?}; supported platforms: {supported}"),
                 )
             })
@@ -160,6 +161,7 @@ mod tests {
         for selector in ["PS1", "unknown", ""] {
             let error = selector.parse::<Platform>().unwrap_err();
 
+            assert_eq!(error.kind(), ErrorKind::InvalidPlatform);
             assert!(
                 error
                     .to_string()
