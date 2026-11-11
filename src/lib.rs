@@ -44,6 +44,11 @@
 //!   Case, punctuation, and text whitespace are preserved; no normalization or
 //!   serial-format validation is performed.
 //! - `identity_md5`: lowercase, 32-character RetroAchievements-compatible MD5.
+//! - `file_crc32`: present only for NES/Famicom (including FDS), SNES, and Nintendo DS.
+//!   Lowercase, 8-character IEEE CRC32 of every byte in the resolved ROM file,
+//!   including headers, wrappers, and padding stored in the file (not the zero-padding
+//!   added to the identity hash), with no size cap. Independent of `identity_md5`;
+//!   omitted for other platforms.
 //! - `retroachievements_platform_id`: console ID (PS1 = 12, PS2 = 21, PSP = 41,
 //!   SNES = 3, NES = 7, Nintendo DS = 18, unknown IMG = 0),
 //!   as defined in [rcheevos](https://github.com/RetroAchievements/rcheevos/blob/master/include/rc_consoles.h).
@@ -176,22 +181,32 @@ pub struct GameInfo {
     /// Lowercase, 32-character MD5 of the selected identity content.
     pub identity_md5: String,
 
+    /// Lowercase, 8-character IEEE CRC32 of the entire resolved ROM file.
+    /// Includes headers, wrappers, padding stored in the file, and bytes beyond
+    /// identity-hash limits; excludes zero-padding added only to the identity hash.
+    /// Present only for SNES, NES (including FDS), and Nintendo DS.
+    pub file_crc32: Option<String>,
+
     /// RetroAchievements console ID: PS1 = 12, PS2 = 21, PSP = 41, SNES = 3, NES = 7, DS = 18.
     /// Generic IMG fallback uses 0 (unknown); it does not identify a console.
     pub retroachievements_platform_id: u32,
 }
 
-/// Hash game content and return its detected platform and optional serial.
+/// Hash game content and return its platform, optional serial, and cartridge CRC32.
 ///
 /// PlayStation serials come from the resolved boot executable; PSP serials come
 /// from `DISC_ID` in PARAM.SFO (inside the ISO or PBP). Missing or malformed
 /// serial metadata yields `None` without preventing identity hashing.
 /// SNES, NES, DS, and generic IMG serials are `None`.
+/// SNES, NES (including FDS), and DS return a whole-file CRC32, including headers,
+/// wrappers, and padding stored in the file, with no size cap. Other platforms leave
+/// `file_crc32` as `None`.
 /// M3U inputs return metadata from the first game.
 ///
 /// # Errors
 ///
-/// Returns the same input, detection, and content errors as [`generate_hash`].
+/// Returns the input, detection, and content errors described in [`generate_hash`].
+/// Cartridge CRC32 metadata additionally requires reading the complete ROM file.
 pub fn game_info(input: &Path) -> Result<GameInfo, HashError> {
     hash::game_info(input, None)
 }
@@ -237,6 +252,7 @@ pub fn generate_hash(input: &Path) -> Result<String, HashError> {
 /// Selection bypasses detection, including ambiguous evidence, but does not bypass
 /// media parsing or selected-content requirements. Never falls back to another
 /// platform or a generic file hash.
+/// NES, SNES, and DS include the whole-file CRC32 described in [`game_info`].
 ///
 /// # Errors
 ///
@@ -250,7 +266,7 @@ pub fn game_info_with_platform(input: &Path, platform: Platform) -> Result<GameI
 /// Compute a RetroAchievements-compatible MD5 using an explicitly selected platform.
 ///
 /// Uses the same selection policy and errors as [`game_info_with_platform`],
-/// without extracting serial metadata.
+/// without extracting serial metadata or computing a whole-file CRC32.
 pub fn generate_hash_with_platform(input: &Path, platform: Platform) -> Result<String, HashError> {
     hash::generate_hash(input, Some(platform))
 }

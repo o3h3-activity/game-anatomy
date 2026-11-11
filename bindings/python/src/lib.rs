@@ -5,6 +5,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
 /// Return platform, serial, identity_md5, and retroachievements_platform_id.
+/// NES, SNES, and DS additionally return file_crc32.
 ///
 /// Accepts str or os.PathLike paths. Serial is None when unavailable. Releases
 /// the GIL while reading media. Hashing failures raise RuntimeError.
@@ -14,6 +15,9 @@ use pyo3::types::PyDict;
 /// "ps1", "ps2", "psp", "snes", "nes", or "nds" explicitly selects a hasher without detection
 /// or fallback, overriding filename hints. Invalid selectors raise ValueError.
 /// Cartridge ROMs return serial=None; SNES uses console ID 3, NES ID 7, and DS ID 18.
+/// file_crc32 is the complete ROM file's IEEE CRC32 as 8 lowercase hex digits.
+/// It includes headers, wrappers, and padding stored in the file, has no size cap,
+/// and is omitted for other platforms.
 /// Explicit selection bypasses the generic IMG fallback.
 #[pyfunction]
 #[pyo3(signature = (path, *, platform=None))]
@@ -34,6 +38,10 @@ fn generate_hash(py: Python<'_>, path: PathBuf, platform: Option<&str>) -> PyRes
     result.set_item("platform", info.platform)?;
     result.set_item("serial", info.serial)?;
     result.set_item("identity_md5", info.identity_md5)?;
+
+    if let Some(file_crc32) = info.file_crc32 {
+        result.set_item("file_crc32", file_crc32)?;
+    }
 
     result.set_item(
         "retroachievements_platform_id",

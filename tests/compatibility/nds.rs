@@ -1,5 +1,5 @@
 use super::check_reference;
-use crate::common::write_bytes;
+use crate::common::{file_crc32, write_bytes};
 use game_anatomy::{GameInfo, Platform, game_info, generate_hash, generate_hash_with_platform};
 
 const ARM_LIMIT: usize = 16 * 1024 * 1024;
@@ -50,6 +50,7 @@ fn nds_hashes_header_arm_sections_and_banner_in_reference_order() {
             platform: "nds",
             serial: None,
             identity_md5: expected.into(),
+            file_crc32: Some(file_crc32(image.path())),
             retroachievements_platform_id: 18,
         }
     );
@@ -67,7 +68,13 @@ fn nds_hashes_header_arm_sections_and_banner_in_reference_order() {
     changed_excluded[0x1100..].fill(0xcc);
     let excluded = write_bytes("nds", &changed_excluded);
     check_reference(excluded.path(), "18", expected);
-    assert_eq!(generate_hash(excluded.path()).unwrap(), expected);
+
+    // Bytes excluded from the identity MD5 still change the whole-file CRC32.
+    let info = game_info(excluded.path()).unwrap();
+
+    assert_eq!(info.identity_md5, expected);
+    assert_eq!(info.file_crc32, Some(file_crc32(excluded.path())));
+    assert_ne!(info.file_crc32, Some(file_crc32(image.path())));
 }
 
 #[test]
@@ -81,7 +88,12 @@ fn nds_supercard_signature_controls_unwrapping_and_relative_offsets() {
     wrapper.extend_from_slice(&raw);
     let wrapped = write_bytes("nds", &wrapper);
     check_reference(wrapped.path(), "18", expected);
-    assert_eq!(generate_hash(wrapped.path()).unwrap(), expected);
+
+    // The SuperCard wrapper is skipped for the identity MD5 but included in the CRC32.
+    let info = game_info(wrapped.path()).unwrap();
+
+    assert_eq!(info.identity_md5, expected);
+    assert_eq!(info.file_crc32, Some(file_crc32(wrapped.path())));
 
     wrapper[0xb0] = 0x45;
     let not_wrapped = write_bytes("nds", &wrapper);
@@ -122,7 +134,12 @@ fn nds_zero_pads_short_or_missing_banners_and_honors_zero_offsets() {
     for (name, bytes, expected) in cases {
         let image = write_bytes("nds", &bytes);
         check_reference(image.path(), "18", expected);
-        assert_eq!(generate_hash(image.path()).unwrap(), expected, "{name}");
+
+        // Banner zero-padding is identity-only; the CRC32 covers just the on-disk bytes.
+        let info = game_info(image.path()).unwrap();
+
+        assert_eq!(info.identity_md5, expected, "{name}");
+        assert_eq!(info.file_crc32, Some(file_crc32(image.path())), "{name}");
     }
 }
 

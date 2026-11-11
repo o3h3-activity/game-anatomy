@@ -1,7 +1,7 @@
 use std::fs::OpenOptions;
 
 use super::check_reference;
-use crate::common::write_bytes;
+use crate::common::{file_crc32, write_bytes};
 use game_anatomy::{GameInfo, Platform, game_info, game_info_with_platform, generate_hash};
 
 #[test]
@@ -24,6 +24,7 @@ fn img_fallback_keeps_header_bytes_without_inferring_a_console() {
                 platform: "unknown",
                 serial: None,
                 identity_md5: expected.into(),
+                file_crc32: None,
                 retroachievements_platform_id: 0,
             }
         );
@@ -76,6 +77,7 @@ fn img_fallback_does_not_override_explicit_ds_selection() {
             platform: "nds",
             serial: None,
             identity_md5: ds.into(),
+            file_crc32: Some(file_crc32(image.path())),
             retroachievements_platform_id: 18,
         }
     );

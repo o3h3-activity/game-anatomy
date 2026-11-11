@@ -18,6 +18,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
+name = "crc32fast"
+version = "1.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2b929dd2a135771f40afabd1073f85eed59c800b7c61901e5c254270497dad64"
+dependencies = [
+ "cfg-if",
+]
+
+[[package]]
 name = "crypto-common"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -38,12 +47,13 @@ dependencies = [
 
 [[package]]
 name = "disc-image"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "game-anatomy"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "crc32fast",
  "disc-image",
  "hex",
  "iso9660",
@@ -52,7 +62,7 @@ dependencies = [
 
 [[package]]
 name = "game-anatomy-python"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "game-anatomy",
  "pyo3",
@@ -81,7 +91,7 @@ dependencies = [
 
 [[package]]
 name = "iso9660"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "libc"

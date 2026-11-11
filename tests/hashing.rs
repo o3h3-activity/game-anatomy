@@ -40,6 +40,7 @@ fn ps1_matches_pinned_rcheevos_vector() {
             platform: "ps1",
             serial: Some("SLUS_000.00".into()),
             identity_md5: "1d87789d1cb20d79d9ddba593cffd167".into(),
+            file_crc32: None,
             retroachievements_platform_id: 12,
         }
     );
@@ -55,6 +56,7 @@ fn ps2_matches_pinned_rcheevos_vector() {
             platform: "ps2",
             serial: Some("SLUS_999.99".into()),
             identity_md5: "9745cd29905510c2ea5f801075753cf8".into(),
+            file_crc32: None,
             retroachievements_platform_id: 21,
         }
     );
@@ -78,6 +80,7 @@ fn psp_iso_matches_pinned_rcheevos_vector() {
             platform: "psp",
             serial: None,
             identity_md5: "6b0388bbe348d7be48ee81a5737e80ba".into(),
+            file_crc32: None,
             retroachievements_platform_id: 41,
         }
     );

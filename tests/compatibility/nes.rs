@@ -2,7 +2,7 @@ use std::fs::OpenOptions;
 use std::path::Path;
 
 use super::check_reference;
-use crate::common::write_bytes;
+use crate::common::{file_crc32, write_bytes};
 use game_anatomy::{GameInfo, Platform, game_info, game_info_with_platform, generate_hash};
 
 fn header(magic: &[u8; 4]) -> [u8; 16] {
@@ -23,6 +23,7 @@ fn check_hash(path: &Path, expected: &str) {
             platform: "nes",
             serial: None,
             identity_md5: expected.into(),
+            file_crc32: Some(file_crc32(path)),
             retroachievements_platform_id: 7,
         }
     );
@@ -51,6 +52,7 @@ fn nes_headers_do_not_change_the_payload_hash() {
         let info = game_info(image.path()).unwrap();
         assert_eq!(info.platform, "nes");
         assert_eq!(info.identity_md5, expected);
+        assert_eq!(info.file_crc32, Some(file_crc32(image.path())));
     }
 }
 
@@ -125,6 +127,8 @@ fn nes_caps_input_before_removing_the_header() {
             .unwrap();
 
         image.overwrite(limit, &[0x69; 17]);
+
+        // The identity MD5 stops at the cap; the file CRC32 must cover the 17 bytes past it.
         check_hash(image.path(), expected);
     }
 }

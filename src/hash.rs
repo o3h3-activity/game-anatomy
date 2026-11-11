@@ -2,6 +2,7 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 #[cfg(unix)]
@@ -55,6 +56,7 @@ impl Platform {
             platform,
             serial,
             identity_md5,
+            file_crc32: None,
             retroachievements_platform_id,
         }
     }
@@ -70,7 +72,7 @@ pub(crate) fn game_info(input: &Path, platform: Option<Platform>) -> Result<Game
 
 fn inspect(
     input: &Path,
-    include_serial: bool,
+    include_metadata: bool,
     platform: Option<Platform>,
 ) -> Result<GameInfo, HashError> {
     let input = resolve_playlists(input)?;
@@ -86,6 +88,7 @@ fn inspect(
             platform: "unknown",
             serial: None,
             identity_md5: hash_file_prefix(input)?,
+            file_crc32: None,
             retroachievements_platform_id: 0,
         });
     }
@@ -98,7 +101,9 @@ fn inspect(
         }
 
         let identity_md5 = hash_file_prefix(input)?;
-        let serial = include_serial.then(|| serial::pbp_serial(input)).flatten();
+        let serial = include_metadata
+            .then(|| serial::pbp_serial(input))
+            .flatten();
 
         return Ok(Platform::PlayStationPortable.info(identity_md5, serial));
     }
@@ -109,9 +114,7 @@ fn inspect(
                 .extension()
                 .is_some_and(|extension| extension.eq_ignore_ascii_case("nds")))
     {
-        let identity_md5 = hash_nds(input)?;
-
-        return Ok(Platform::NintendoDs.info(identity_md5, None));
+        return hash_nds(input, include_metadata);
     }
 
     // SNES extension hints (upstream's bs/fig/sfc/smc/swc) also cover aftermarket
@@ -135,17 +138,15 @@ fn inspect(
                         .any(|hint| extension.eq_ignore_ascii_case(hint))
                 })))
     {
-        let identity_md5 = hash_nes(input, has_nes_header)?;
-
-        return Ok(Platform::NintendoEntertainmentSystem.info(identity_md5, None));
+        return hash_nes(input, has_nes_header, include_metadata);
     }
 
     let require_snes_header = platform.is_none() && !snes_hint;
 
     if matches!(platform, None | Some(Platform::SuperNintendo))
-        && let Some(identity_md5) = hash_snes(input, require_snes_header)?
+        && let Some(info) = hash_snes(input, require_snes_header, include_metadata)?
     {
-        return Ok(Platform::SuperNintendo.info(identity_md5, None));
+        return Ok(info);
     }
 
     let image = DiscImage::open(input).map_err(|error| HashError::new(error.to_string()))?;
@@ -164,13 +165,13 @@ fn inspect(
     };
 
     let (identity_md5, serial) = match platform {
-        Platform::PlayStation => hash_ps1(&mut iso, include_serial)?,
-        Platform::PlayStation2 => hash_ps2(&mut iso, include_serial)?,
+        Platform::PlayStation => hash_ps1(&mut iso, include_metadata)?,
+        Platform::PlayStation2 => hash_ps2(&mut iso, include_metadata)?,
 
         Platform::PlayStationPortable => {
             let identity_md5 = hash_psp_iso(&mut iso)?;
 
-            let serial = if include_serial {
+            let serial = if include_metadata {
                 psp_serial(&mut iso)
             } else {
                 None
@@ -515,7 +516,7 @@ fn stream_psp_entry(
     Ok(())
 }
 
-fn hash_nds(path: &Path) -> Result<String, HashError> {
+fn hash_nds(path: &Path, include_crc32: bool) -> Result<GameInfo, HashError> {
     const BANNER_SIZE: usize = 0xa00;
 
     let mut file = File::open(path).map_err(|error| {
@@ -606,46 +607,41 @@ fn hash_nds(path: &Path) -> Result<String, HashError> {
 
     md5.update(&buffer[..BANNER_SIZE]);
 
-    Ok(hex::encode(md5.finalize()))
+    let file_crc32 = if include_crc32 {
+        Some(hash_file_crc32(&mut file, &mut buffer, "Nintendo DS ROM")?)
+    } else {
+        None
+    };
+
+    Ok(GameInfo {
+        file_crc32,
+        ..Platform::NintendoDs.info(hex::encode(md5.finalize()), None)
+    })
 }
 
-fn hash_nes(path: &Path, has_header: bool) -> Result<String, HashError> {
+fn hash_nes(path: &Path, has_header: bool, include_crc32: bool) -> Result<GameInfo, HashError> {
     let mut file = File::open(path).map_err(|error| {
         HashError::new(format!("cannot open NES ROM {}: {error}", path.display()))
     })?;
 
     // Match upstream: cap before stripping only the 16-byte NES/FDS header.
     // Trainers, trailing data, and even header-only inputs are hashed as-is.
-    let size = file
+    let file_size = file
         .metadata()
         .map_err(|error| HashError::new(error.to_string()))?
-        .len()
-        .min(MAX_INPUT_BYTES);
+        .len();
+    let size = file_size.min(MAX_INPUT_BYTES);
 
     let start = if size > 16 && has_header { 16 } else { 0 };
-    let selected = size - start;
 
-    file.seek(SeekFrom::Start(start))
-        .map_err(|error| HashError::new(format!("cannot seek NES ROM payload: {error}")))?;
-
-    let mut md5 = Md5::new();
-    let mut remaining = selected;
-    let mut buffer = [0; 64 * 1024];
-
-    while remaining != 0 {
-        let wanted = remaining.min(buffer.len() as u64) as usize;
-
-        file.read_exact(&mut buffer[..wanted]).map_err(|error| {
-            HashError::new(format!(
-                "cannot supply all {selected} selected NES ROM bytes: {error}"
-            ))
-        })?;
-
-        md5.update(&buffer[..wanted]);
-        remaining -= wanted as u64;
-    }
-
-    Ok(hex::encode(md5.finalize()))
+    hash_cartridge_file(
+        &mut file,
+        Platform::NintendoEntertainmentSystem,
+        "NES ROM",
+        file_size,
+        start..size,
+        include_crc32,
+    )
 }
 
 fn has_snes_header(file: &mut File, start: u64, size: u64) -> Result<bool, HashError> {
@@ -683,17 +679,21 @@ fn has_snes_header(file: &mut File, start: u64, size: u64) -> Result<bool, HashE
     Ok(false)
 }
 
-fn hash_snes(path: &Path, detect: bool) -> Result<Option<String>, HashError> {
+fn hash_snes(
+    path: &Path,
+    detect: bool,
+    include_crc32: bool,
+) -> Result<Option<GameInfo>, HashError> {
     let mut file = File::open(path).map_err(|error| {
         HashError::new(format!("cannot open SNES ROM {}: {error}", path.display()))
     })?;
 
     // Upstream buffers at most 64 MiB BEFORE testing for a 512-byte header.
-    let size = file
+    let file_size = file
         .metadata()
         .map_err(|error| HashError::new(error.to_string()))?
-        .len()
-        .min(MAX_INPUT_BYTES);
+        .len();
+    let size = file_size.min(MAX_INPUT_BYTES);
 
     let start = if size % 0x2000 == 512 { 512 } else { 0 };
     let selected = size - start;
@@ -706,27 +706,100 @@ fn hash_snes(path: &Path, detect: bool) -> Result<Option<String>, HashError> {
         return unavailable("SNES ROM has no cartridge payload");
     }
 
-    file.seek(SeekFrom::Start(start))
-        .map_err(|error| HashError::new(format!("cannot seek SNES ROM payload: {error}")))?;
+    hash_cartridge_file(
+        &mut file,
+        Platform::SuperNintendo,
+        "SNES ROM",
+        file_size,
+        start..size,
+        include_crc32,
+    )
+    .map(Some)
+}
+
+/// Hashes the identity range and, when requested, the complete file in one pass.
+fn hash_cartridge_file(
+    file: &mut File,
+    platform: Platform,
+    label: &str,
+    file_size: u64,
+    identity_range: Range<u64>,
+    include_crc32: bool,
+) -> Result<GameInfo, HashError> {
+    let (scope, mut position, end) = if include_crc32 {
+        ("complete", 0, file_size)
+    } else {
+        ("selected", identity_range.start, identity_range.end)
+    };
+    let total = end - position;
+
+    file.seek(SeekFrom::Start(position))
+        .map_err(|error| HashError::new(format!("cannot seek {label}: {error}")))?;
 
     let mut md5 = Md5::new();
-    let mut remaining = selected;
+    let mut crc32 = include_crc32.then(crc32fast::Hasher::new);
     let mut buffer = [0; 64 * 1024];
+
+    while position < end {
+        let wanted = (end - position).min(buffer.len() as u64) as usize;
+
+        file.read_exact(&mut buffer[..wanted]).map_err(|error| {
+            HashError::new(format!(
+                "cannot supply all {total} {scope} {label} bytes: {error}"
+            ))
+        })?;
+
+        let chunk = &buffer[..wanted];
+
+        if let Some(crc32) = &mut crc32 {
+            crc32.update(chunk);
+        }
+
+        // Clip the identity range to this chunk; headers and over-cap bytes fall outside it.
+        let chunk_len = wanted as u64;
+        let identity_start = identity_range.start.saturating_sub(position).min(chunk_len) as usize;
+        let identity_end = identity_range.end.saturating_sub(position).min(chunk_len) as usize;
+
+        if identity_start < identity_end {
+            md5.update(&chunk[identity_start..identity_end]);
+        }
+
+        position += chunk_len;
+    }
+
+    Ok(GameInfo {
+        file_crc32: crc32.map(|crc32| hex::encode(crc32.finalize().to_be_bytes())),
+        ..platform.info(hex::encode(md5.finalize()), None)
+    })
+}
+
+/// Computes the IEEE CRC32 of every byte in `file`, reusing `buffer` for reads.
+fn hash_file_crc32(file: &mut File, buffer: &mut [u8], label: &str) -> Result<String, HashError> {
+    file.rewind()
+        .map_err(|error| HashError::new(format!("cannot rewind {label} for CRC32: {error}")))?;
+
+    let size = file
+        .metadata()
+        .map_err(|error| HashError::new(error.to_string()))?
+        .len();
+
+    let mut crc32 = crc32fast::Hasher::new();
+    let mut remaining = size;
 
     while remaining != 0 {
         let wanted = remaining.min(buffer.len() as u64) as usize;
 
         file.read_exact(&mut buffer[..wanted]).map_err(|error| {
             HashError::new(format!(
-                "cannot supply all {selected} selected SNES ROM bytes: {error}"
+                "cannot supply all {size} {label} bytes for CRC32: {error}"
             ))
         })?;
 
-        md5.update(&buffer[..wanted]);
+        crc32.update(&buffer[..wanted]);
         remaining -= wanted as u64;
     }
 
-    Ok(Some(hex::encode(md5.finalize())))
+    Ok(hex::encode(crc32.finalize().to_be_bytes()))
 }
 
 fn hash_file_prefix(path: &Path) -> Result<String, HashError> {

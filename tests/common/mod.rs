@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{File, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -84,6 +84,11 @@ pub(crate) fn write_bytes(extension: &str, data: &[u8]) -> TempFixture {
         path,
         file_lbas: BTreeMap::new(),
     }
+}
+
+/// Lowercase IEEE CRC32 of a fixture's on-disk bytes, as `GameInfo::file_crc32` reports it.
+pub(crate) fn file_crc32(path: &Path) -> String {
+    format!("{:08x}", crc32fast::hash(&fs::read(path).unwrap()))
 }
 
 pub(crate) fn write_iso(files: Vec<IsoFile>) -> TempFixture {

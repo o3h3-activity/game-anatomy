@@ -2,7 +2,7 @@ use std::fs::OpenOptions;
 use std::path::Path;
 
 use super::check_reference;
-use crate::common::write_bytes;
+use crate::common::{file_crc32, write_bytes};
 use game_anatomy::{GameInfo, Platform, game_info, generate_hash, generate_hash_with_platform};
 
 fn rom(header: usize, mode: u8, size: usize) -> Vec<u8> {
@@ -111,6 +111,7 @@ fn snes_known_hashes_cover_mapping_modes_and_copier_headers() {
                     platform: "snes",
                     serial: None,
                     identity_md5: expected.into(),
+                    file_crc32: Some(file_crc32(image)),
                     retroachievements_platform_id: 3,
                 },
                 "{name}: {}",
@@ -120,6 +121,25 @@ fn snes_known_hashes_cover_mapping_modes_and_copier_headers() {
 
         println!("SNES {name}: {expected}");
     }
+}
+
+#[test]
+fn snes_file_crc32_includes_the_copier_header() {
+    let rom_bytes = [0x55; 8192];
+    let mut copied_bytes = vec![0x42; 512];
+    copied_bytes.extend_from_slice(&rom_bytes);
+
+    let raw = write_bytes("sfc", &rom_bytes);
+    let copied = write_bytes("smc", &copied_bytes);
+
+    let raw_info = game_info(raw.path()).unwrap();
+    let copied_info = game_info(copied.path()).unwrap();
+
+    assert_eq!(raw_info.identity_md5, copied_info.identity_md5);
+
+    // Pinned zlib.crc32 values of the exact bytes written, independent of crc32fast.
+    assert_eq!(raw_info.file_crc32.as_deref(), Some("fcbffd0b"));
+    assert_eq!(copied_info.file_crc32.as_deref(), Some("7fd63dba"));
 }
 
 #[test]
@@ -161,12 +181,14 @@ fn snes_extension_hints_follow_the_resolved_playlist_entry() {
 
     check_reference(playlist.path(), "0", expected);
 
+    // The CRC32 covers the resolved ROM, not the playlist text.
     assert_eq!(
         game_info(playlist.path()).unwrap(),
         GameInfo {
             platform: "snes",
             serial: None,
             identity_md5: expected.into(),
+            file_crc32: Some(file_crc32(image.path())),
             retroachievements_platform_id: 3,
         }
     );
@@ -262,6 +284,12 @@ fn snes_caps_input_before_deciding_whether_to_skip_a_copier_header() {
         generate_hash_with_platform(image.path(), "snes".parse().unwrap()).unwrap(),
         expected
     );
+
+    // The identity MD5 stops at the cap; the file CRC32 must cover the bytes past it.
+    let info = game_info(image.path()).unwrap();
+
+    assert_eq!(info.identity_md5, expected);
+    assert_eq!(info.file_crc32, Some(file_crc32(image.path())));
 }
 
 #[test]
