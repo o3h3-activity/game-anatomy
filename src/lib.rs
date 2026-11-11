@@ -22,7 +22,7 @@
 //!
 //! Build the Linux extension with `make -C bindings/python`. The default target
 //! is `x86_64-unknown-linux-gnu` (override with `TARGET=...`); the output is
-//! `bindings/python/out/game_anatomy.abi3.so`, compatible with CPython 3.10+.
+//! `bindings/python/out/game_anatomy.abi3.so`, compatible with CPython 3.11+.
 //! Add that directory to `PYTHONPATH` before importing:
 //!
 //! ```python

@@ -25,7 +25,7 @@ make -C bindings/python
 export PYTHONPATH="$PWD/bindings/python/out${PYTHONPATH:+:$PYTHONPATH}"
 ```
 
-The default build targets x86-64 Linux and CPython 3.10+.
+The default build targets x86-64 Linux and CPython 3.11+.
 
 ```python
 from game_anatomy import generate_hash
