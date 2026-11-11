@@ -1,9 +1,16 @@
-//! Minimal CUE sheet parser for binary CD images.
+//! Minimal, bounded CUE sheet parser for binary CD images.
 
 use std::path::{Path, PathBuf};
 
 #[cfg(unix)]
 use std::os::unix::ffi::OsStringExt;
+
+use crate::{Error, ErrorKind};
+
+pub(crate) const MAX_CUE_BYTES: usize = 4 << 20;
+const MAX_MEDIA_FILES: usize = 256;
+const MAX_TRACKS: usize = 256;
+const MAX_INDICES: usize = 4096;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Msf {
@@ -32,6 +39,44 @@ impl Msf {
 }
 
 #[derive(Clone)]
+pub(crate) enum TrackMode {
+    Audio,
+    CdRom2048,
+    Mode1_2048,
+    Mode1_2336,
+    Mode1_2352,
+    Mode1_2448,
+    Mode2_2336,
+    Mode2_2352,
+    Mode2_2448,
+    /// A syntactically valid mode without a supported sector layout (for
+    /// example `CDG` or `CDI/2352`). It is rejected only if a selected track
+    /// depends on its layout, matching rcheevos' tolerance for such sheets.
+    Unknown(String),
+}
+
+impl TrackMode {
+    fn parse(text: &str) -> Self {
+        const KNOWN: [(&str, TrackMode); 9] = [
+            ("AUDIO", TrackMode::Audio),
+            ("CDROM/2048", TrackMode::CdRom2048),
+            ("MODE1/2048", TrackMode::Mode1_2048),
+            ("MODE1/2336", TrackMode::Mode1_2336),
+            ("MODE1/2352", TrackMode::Mode1_2352),
+            ("MODE1/2448", TrackMode::Mode1_2448),
+            ("MODE2/2336", TrackMode::Mode2_2336),
+            ("MODE2/2352", TrackMode::Mode2_2352),
+            ("MODE2/2448", TrackMode::Mode2_2448),
+        ];
+
+        KNOWN
+            .into_iter()
+            .find_map(|(name, mode)| text.eq_ignore_ascii_case(name).then_some(mode))
+            .unwrap_or_else(|| Self::Unknown(text.to_owned()))
+    }
+}
+
+#[derive(Clone)]
 pub(crate) struct Index {
     pub(crate) number: u32,
     pub(crate) time: Msf,
@@ -40,7 +85,7 @@ pub(crate) struct Index {
 #[derive(Clone)]
 pub(crate) struct Track {
     pub(crate) number: u32,
-    pub(crate) mode: String,
+    pub(crate) mode: TrackMode,
     pub(crate) indices: Vec<Index>,
 }
 
@@ -50,6 +95,13 @@ impl Track {
             .iter()
             .map(|index| index.time)
             .min_by_key(|time| time.frames())
+    }
+
+    pub(crate) fn program_index(&self) -> Option<Msf> {
+        self.indices
+            .iter()
+            .find(|index| index.number == 1)
+            .map(|index| index.time)
     }
 }
 
@@ -73,115 +125,184 @@ pub(crate) struct CueSheet {
 
 impl CueSheet {
     /// Parse CUE directives while retaining native `FILE` filename bytes.
-    pub(crate) fn parse(bytes: &[u8]) -> Result<Self, String> {
-        let mut files = Vec::new();
+    /// Errors name the 1-based line on which they were found.
+    pub(crate) fn parse(bytes: &[u8]) -> Result<Self, Error> {
+        if bytes.len() > MAX_CUE_BYTES {
+            return Err(Error::new(
+                ErrorKind::LimitExceeded,
+                format!("CUE sheet exceeds {MAX_CUE_BYTES} bytes"),
+            ));
+        }
 
-        for raw in bytes.split(|byte| *byte == b'\n' || *byte == b'\r') {
-            let line = trim_ascii(raw);
+        let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+        let mut parser = Parser::default();
+        let mut line_number = 0usize;
 
-            if line.is_empty() {
-                continue;
-            }
+        for physical_line in bytes.split(|byte| *byte == b'\n') {
+            // CRLF ends one line; any other CR also terminates a directive
+            // (classic Mac line endings).
+            let physical_line = physical_line.strip_suffix(b"\r").unwrap_or(physical_line);
 
-            let split = line
-                .iter()
-                .position(|byte| byte.is_ascii_whitespace())
-                .unwrap_or(line.len());
-
-            let (command, tail) = line.split_at(split);
-            let rest = trim_ascii(tail);
-
-            if command.eq_ignore_ascii_case(b"REM") {
-                continue;
-            }
-
-            let command = ascii_text(command, "CUE directive")?;
-
-            match command.to_ascii_uppercase().as_str() {
-                "FILE" => {
-                    let (path, file_type) = split_file(rest)?;
-
-                    if path.as_os_str().is_empty() {
-                        return Err("FILE requires a media filename".into());
-                    }
-
-                    files.push(MediaFile {
-                        path,
-                        file_type: file_type.unwrap_or_default(),
-                        tracks: Vec::new(),
-                    });
-                }
-
-                "TRACK" => {
-                    let mut fields = ascii_text(rest, "TRACK fields")?.split_whitespace();
-                    let number_text = fields.next().ok_or("TRACK requires a number and mode")?;
-
-                    let number = number_text
-                        .parse()
-                        .map_err(|_| format!("bad TRACK number: {number_text}"))?;
-
-                    let mode = fields
-                        .next()
-                        .ok_or("TRACK requires a number and mode")?
-                        .to_owned();
-
-                    let file = files.last_mut().ok_or("TRACK before FILE")?;
-                    file.tracks.push(Track {
-                        number,
-                        mode,
-                        indices: Vec::new(),
-                    });
-                }
-
-                "INDEX" => {
-                    let mut fields = ascii_text(rest, "INDEX fields")?.split_whitespace();
-                    let number_text = fields.next().ok_or("INDEX requires a number and time")?;
-
-                    let number = number_text
-                        .parse()
-                        .map_err(|_| format!("bad INDEX number: {number_text}"))?;
-
-                    let time_text = fields.next().ok_or("INDEX requires a number and time")?;
-
-                    let time = Msf::parse(time_text)
-                        .ok_or_else(|| format!("bad INDEX time: {time_text}"))?;
-
-                    Self::last_track(&mut files)?
-                        .indices
-                        .push(Index { number, time });
-                }
-
-                "FLAGS" => {
-                    Self::last_track(&mut files)?;
-                    ascii_text(rest, "FLAGS fields")?;
-                }
-
-                "PREGAP" | "POSTGAP" | "CATALOG" | "CDTEXTFILE" | "TITLE" | "PERFORMER"
-                | "SONGWRITER" | "ISRC" => {}
-
-                other => return Err(format!("unknown CUE directive: {other}")),
+            for line in physical_line.split(|byte| *byte == b'\r') {
+                line_number += 1;
+                parser
+                    .directive(trim_ascii(line))
+                    .map_err(|error| error.with_context(format!("CUE line {line_number}")))?;
             }
         }
 
-        if files.is_empty() || files.iter().all(|file| file.tracks.is_empty()) {
-            return Err("CUE sheet contains no TRACK".into());
-        }
+        parser.finish()
+    }
+}
 
-        for track in files.iter().flat_map(|file| &file.tracks) {
-            if !track.indices.iter().any(|index| index.number == 1) {
-                return Err(format!("TRACK {:02} has no INDEX 01", track.number));
-            }
-        }
+#[derive(Default)]
+struct Parser {
+    files: Vec<MediaFile>,
+    track_count: usize,
+    index_count: usize,
+}
 
-        Ok(Self { files })
+impl Parser {
+    fn directive(&mut self, line: &[u8]) -> Result<(), Error> {
+        let split = line
+            .iter()
+            .position(|byte| byte.is_ascii_whitespace())
+            .unwrap_or(line.len());
+        let (command, tail) = line.split_at(split);
+        let rest = trim_ascii(tail);
+
+        if command.eq_ignore_ascii_case(b"FILE") {
+            self.file(rest)
+        } else if command.eq_ignore_ascii_case(b"TRACK") {
+            self.track(rest)
+        } else if command.eq_ignore_ascii_case(b"INDEX") {
+            self.index(rest)
+        } else {
+            // Blank lines, REM, CD-TEXT, PREGAP/POSTGAP, CATALOG, FLAGS, and
+            // vendor directives do not affect sector addressing; ignore them
+            // as rcheevos does.
+            Ok(())
+        }
     }
 
-    fn last_track(files: &mut [MediaFile]) -> Result<&mut Track, String> {
-        files
+    fn file(&mut self, rest: &[u8]) -> Result<(), Error> {
+        if self.files.len() == MAX_MEDIA_FILES {
+            return Err(Error::new(
+                ErrorKind::LimitExceeded,
+                format!("CUE sheet exceeds {MAX_MEDIA_FILES} FILE directives"),
+            ));
+        }
+
+        let (path, file_type) = split_file(rest)?;
+
+        if path.as_os_str().is_empty() {
+            return Err(Error::new(
+                ErrorKind::Malformed,
+                "FILE requires a media filename",
+            ));
+        }
+
+        self.files.push(MediaFile {
+            path,
+            file_type: file_type.unwrap_or_default(),
+            tracks: Vec::new(),
+        });
+
+        Ok(())
+    }
+
+    fn track(&mut self, rest: &[u8]) -> Result<(), Error> {
+        if self.track_count == MAX_TRACKS {
+            return Err(Error::new(
+                ErrorKind::LimitExceeded,
+                format!("CUE sheet exceeds {MAX_TRACKS} TRACK directives"),
+            ));
+        }
+
+        let (number, mode_text) = number_and_value(rest, "TRACK", "mode")?;
+        let file = self
+            .files
+            .last_mut()
+            .ok_or_else(|| Error::new(ErrorKind::Malformed, "TRACK before FILE"))?;
+
+        file.tracks.push(Track {
+            number,
+            mode: TrackMode::parse(mode_text),
+            indices: Vec::new(),
+        });
+        self.track_count += 1;
+
+        Ok(())
+    }
+
+    fn index(&mut self, rest: &[u8]) -> Result<(), Error> {
+        if self.index_count == MAX_INDICES {
+            return Err(Error::new(
+                ErrorKind::LimitExceeded,
+                format!("CUE sheet exceeds {MAX_INDICES} INDEX directives"),
+            ));
+        }
+
+        let (number, time_text) = number_and_value(rest, "INDEX", "time")?;
+        let time = Msf::parse(time_text).ok_or_else(|| {
+            Error::new(ErrorKind::Malformed, format!("bad INDEX time: {time_text}"))
+        })?;
+        let track = self
+            .files
             .last_mut()
             .and_then(|file| file.tracks.last_mut())
-            .ok_or_else(|| "INDEX/FLAGS before TRACK".to_string())
+            .ok_or_else(|| Error::new(ErrorKind::Malformed, "INDEX before TRACK"))?;
+
+        track.indices.push(Index { number, time });
+        self.index_count += 1;
+
+        Ok(())
     }
+
+    fn finish(self) -> Result<CueSheet, Error> {
+        if self.files.iter().all(|file| file.tracks.is_empty()) {
+            return Err(Error::new(
+                ErrorKind::Malformed,
+                "CUE sheet contains no TRACK",
+            ));
+        }
+
+        for track in self.files.iter().flat_map(|file| &file.tracks) {
+            if track.program_index().is_none() {
+                return Err(Error::new(
+                    ErrorKind::Malformed,
+                    format!("TRACK {:02} has no INDEX 01", track.number),
+                ));
+            }
+        }
+
+        Ok(CueSheet { files: self.files })
+    }
+}
+
+/// Split `<number> <value>` directive fields, ignoring trailing fields.
+fn number_and_value<'a>(
+    rest: &'a [u8],
+    directive: &str,
+    value_name: &str,
+) -> Result<(u32, &'a str), Error> {
+    let missing = || {
+        Error::new(
+            ErrorKind::Malformed,
+            format!("{directive} requires a number and {value_name}"),
+        )
+    };
+    let mut fields = ascii_text(rest, directive)?.split_whitespace();
+    let number_text = fields.next().ok_or_else(missing)?;
+    let number = number_text.parse().map_err(|_| {
+        Error::new(
+            ErrorKind::Malformed,
+            format!("bad {directive} number: {number_text}"),
+        )
+    })?;
+    let value = fields.next().ok_or_else(missing)?;
+
+    Ok((number, value))
 }
 
 fn trim_ascii(bytes: &[u8]) -> &[u8] {
@@ -198,15 +319,19 @@ fn trim_ascii(bytes: &[u8]) -> &[u8] {
     &bytes[start..end]
 }
 
-fn ascii_text<'a>(bytes: &'a [u8], field: &str) -> Result<&'a str, String> {
+fn ascii_text<'a>(bytes: &'a [u8], field: &str) -> Result<&'a str, Error> {
     if !bytes.is_ascii() {
-        return Err(format!("{field} must be ASCII"));
+        return Err(Error::new(
+            ErrorKind::Malformed,
+            format!("{field} must be ASCII"),
+        ));
     }
 
-    std::str::from_utf8(bytes).map_err(|_| format!("{field} must be ASCII"))
+    std::str::from_utf8(bytes)
+        .map_err(|_| Error::new(ErrorKind::Malformed, format!("{field} must be ASCII")))
 }
 
-fn split_file(rest: &[u8]) -> Result<(PathBuf, Option<String>), String> {
+fn split_file(rest: &[u8]) -> Result<(PathBuf, Option<String>), Error> {
     let rest = trim_ascii(rest);
 
     let (name, type_bytes) = if let Some(stripped) = rest.strip_prefix(b"\"") {
@@ -245,13 +370,104 @@ fn split_file(rest: &[u8]) -> Result<(PathBuf, Option<String>), String> {
 }
 
 #[cfg(unix)]
-fn filename_path(bytes: &[u8]) -> Result<PathBuf, String> {
+fn filename_path(bytes: &[u8]) -> Result<PathBuf, Error> {
     Ok(PathBuf::from(std::ffi::OsString::from_vec(bytes.to_vec())))
 }
 
 #[cfg(not(unix))]
-fn filename_path(bytes: &[u8]) -> Result<PathBuf, String> {
-    std::str::from_utf8(bytes)
-        .map(PathBuf::from)
-        .map_err(|_| "CUE media filename is not valid UTF-8 on this platform".into())
+fn filename_path(bytes: &[u8]) -> Result<PathBuf, Error> {
+    std::str::from_utf8(bytes).map(PathBuf::from).map_err(|_| {
+        Error::new(
+            ErrorKind::Malformed,
+            "CUE media filename is not valid UTF-8 on this platform",
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bounds_track_directives() {
+        let mut cue = String::from("FILE \"disc.bin\" BINARY\n");
+
+        for number in 0..=MAX_TRACKS {
+            cue.push_str(&format!(
+                "TRACK {number:02} MODE1/2048\nINDEX 01 00:00:00\n"
+            ));
+        }
+
+        let error = match CueSheet::parse(cue.as_bytes()) {
+            Err(error) => error,
+            Ok(_) => panic!("overlong CUE sheet unexpectedly parsed"),
+        };
+
+        assert_eq!(error.kind(), ErrorKind::LimitExceeded);
+    }
+
+    #[test]
+    fn bounds_cue_bytes() {
+        let bytes = vec![b' '; MAX_CUE_BYTES + 1];
+        let error = match CueSheet::parse(&bytes) {
+            Err(error) => error,
+            Ok(_) => panic!("oversized CUE sheet unexpectedly parsed"),
+        };
+
+        assert_eq!(error.kind(), ErrorKind::LimitExceeded);
+    }
+
+    #[test]
+    fn tolerates_unknown_modes_directives_and_bom() {
+        let sheet = CueSheet::parse(
+            b"\xEF\xBB\xBFFILE \"disc.bin\" BINARY\r\nTRACK 01 MODE1/2048\r\nINDEX 01 00:00:00\r\nFILE \"karaoke.bin\" BINARY\r\nTRACK 02 CDG\r\nARRANGER \"x\"\r\nINDEX 01 00:00:00\r\n",
+        )
+        .unwrap_or_else(|error| panic!("tolerant CUE sheet rejected: {error}"));
+
+        assert!(matches!(
+            sheet.files[0].tracks[0].mode,
+            TrackMode::Mode1_2048
+        ));
+        assert!(
+            matches!(&sheet.files[1].tracks[0].mode, TrackMode::Unknown(mode) if mode == "CDG")
+        );
+    }
+
+    #[test]
+    fn errors_name_lines_for_every_line_ending() {
+        for (ending, expected, cue) in [
+            (
+                "CR",
+                4,
+                "REM x\rFILE \"a.bin\" BINARY\rTRACK 01 MODE1/2048\rINDEX 01 00:60:00\r",
+            ),
+            (
+                "LF",
+                4,
+                "REM x\nFILE \"a.bin\" BINARY\nTRACK 01 MODE1/2048\nINDEX 01 00:60:00\n",
+            ),
+            (
+                "CRLF",
+                5,
+                "REM x\r\n\r\nFILE \"a.bin\" BINARY\r\nTRACK 01 MODE1/2048\r\nINDEX 01 00:60:00\r\n",
+            ),
+            (
+                "mixed",
+                5,
+                "REM x\r\rFILE \"a.bin\" BINARY\r\nTRACK 01 MODE1/2048\nINDEX 01 00:60:00",
+            ),
+        ] {
+            let error = match CueSheet::parse(cue.as_bytes()) {
+                Err(error) => error,
+                Ok(_) => panic!("{ending}: bad INDEX time unexpectedly accepted"),
+            };
+
+            assert!(
+                error
+                    .to_string()
+                    .starts_with(&format!("CUE line {expected}:")),
+                "{ending}: {error}"
+            );
+        }
+    }
 }
