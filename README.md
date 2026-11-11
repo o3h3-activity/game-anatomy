@@ -1,54 +1,47 @@
 # Game Anatomy
 
-Compute RetroAchievements-compatible MD5 hashes from disc/games images using
-RetroAchievements-compatible MD5 hashes.
+Generates [RetroAchievements](https://retroachievements.org)-compatible hashes for game files.
 
-## CLI
+Available as a Rust library, a command-line tool, and a Python package.
 
-Requires Rust with edition 2024 support.
+## Usage
+
+### Command line
 
 ```sh
 cargo run --release -- "game.iso"
 ```
 
-Prints the lowercase MD5. Errors go to stderr with a nonzero exit status.
-Accepts ISO, BIN, CUE, MDF, PSP PBP, SNES ROMs, NES/Famicom `.nes`/`.fds` files,
-Nintendo DS `.nds` ROMs, and generic `.img` images.
-For MDS/MDF pairs, pass the MDF.
+If the console can't be detected automatically, specify it:
 
-## Python
+```sh
+cargo run --release -- --platform ps2 "game.iso"
+```
 
-Build the Linux extension with Rust and Make, then add its output to `PYTHONPATH`:
+See `cargo run -- --help` for all options.
+
+### Python
+
+Install with pip:
+
+```sh
+python -m pip install ./bindings/python
+```
+
+Or build a standalone module (e.g. for a Steam Deck plugin):
 
 ```sh
 make -C bindings/python
-export PYTHONPATH="$PWD/bindings/python/out${PYTHONPATH:+:$PYTHONPATH}"
 ```
 
-The default build targets x86-64 Linux and CPython 3.11+.
+Then:
 
 ```python
 from game_anatomy import game_info, generate_hash
 
-md5 = generate_hash("game.iso")  # also accepts pathlib.Path
-info = game_info("game.iso")
-# {
-#     "platform": "ps2",
-#     "serial": "SLUS_208.31",
-#     "identity_md5": "5a3355677a9bd77143904deb8b8ee893",
-#     "retroachievements_platform_id": 21,
-# }
+md5 = generate_hash("game.iso")
+info = game_info("game.iso", platform="ps2")
 ```
-
-Serial text is returned without normalization, or `None` when unavailable.
-Hashing failures raise `RuntimeError`. No RetroAchievements account or game
-lookup is performed; the platform ID is a console ID, not a game ID.
-Generic `.img` images report platform `"unknown"`, serial `None`, and console ID 0.
-
-## Rust
-
-`game_anatomy::generate_hash(&Path)` returns the hash;
-`game_anatomy::game_info(&Path)` returns the hash and metadata.
 
 ## Platforms compatibility TODO
 
@@ -70,6 +63,7 @@ Generic `.img` images report platform `"unknown"`, serial `None`, and console ID
 | [ ] | Nintendo 64 (2) | [517](https://retroachievements.org/system/2-nintendo-64/games) |
 | [ ] | Game Boy (4) | [516](https://retroachievements.org/system/4-game-boy/games) |
 | [ ] | Game Boy Color (6) | [423](https://retroachievements.org/system/6-game-boy-color/games) |
+| [x] | PlayStation Portable (41) | [360](https://retroachievements.org/system/41-psp/games) |
 | [ ] | Wii (19) | [303](https://retroachievements.org/system/19-wii/games) |
 | [ ] | GameCube (16) | [248](https://retroachievements.org/system/16-gamecube/games) |
 | [ ] | Atari 2600 (25) | [209](https://retroachievements.org/system/25-atari-2600/games) |
@@ -100,7 +94,6 @@ Generic `.img` images report platform `"unknown"`, serial `None`, and console ID
 | [ ] | Neo Geo Pocket (14) | [43](https://retroachievements.org/system/14-neo-geo-pocket/games) |
 | [ ] | 3DO (43) | [42](https://retroachievements.org/system/43-3do-interactive-multiplayer/games) |
 | [ ] | Atari Lynx (13) | [42](https://retroachievements.org/system/13-atari-lynx/games) |
-| [x] | PlayStation Portable (41) | [360](https://retroachievements.org/system/41-psp/games) |
 | [ ] | Pokemon Mini (24) | [40](https://retroachievements.org/system/24-pokemon-mini/games) |
 | [ ] | Fairchild Channel F (57) | [37](https://retroachievements.org/system/57-fairchild-channel-f/games) |
 | [ ] | Interton VC 4000 (74) | [37](https://retroachievements.org/system/74-interton-vc-4000/games) |
