@@ -11,7 +11,7 @@
 //!
 //! For Steam Deck plugins, `make -C bindings/python` builds the standalone
 //! `bindings/python/out/game_anatomy.abi3.so` extension for CPython 3.11+.
-//! The standalone extension exposes
+//! Maturin/pip packaging remains available as an alternative. Both expose
 //! `generate_hash(path, *, platform=None)`,
 //! which returns an MD5 string, and `game_info(path, *, platform=None)`, which
 //! returns metadata. Both accept `str` and `PathLike` inputs. Invalid platform
