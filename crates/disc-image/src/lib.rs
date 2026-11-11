@@ -41,6 +41,7 @@ pub const ISO_SECTOR: usize = 2048;
 
 const RAW_SECTOR: usize = 2352;
 const SUBCHANNEL_SECTOR: usize = 2448;
+const COOKED_STREAM_CHUNK: usize = 64 * 1024;
 
 const SYNC: [u8; 12] = [
     0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00,
@@ -462,8 +463,8 @@ impl DiscImage {
         Ok(sector)
     }
 
-    /// Feed `size` bytes of user data starting at `lba` to `feed`, one sector
-    /// at a time, returning the number of bytes streamed.
+    /// Feed `size` bytes of user data starting at `lba` to `feed`, returning
+    /// the number of bytes streamed.
     ///
     /// # Errors
     ///
@@ -484,23 +485,37 @@ impl DiscImage {
             ));
         }
 
+        if self.layout.sector_size == ISO_SECTOR && self.layout.data_offset == 0 {
+            let offset = self.byte_offset(lba, "extent")?;
+            self.file.seek(SeekFrom::Start(offset))?;
+            let mut bytes = [0u8; COOKED_STREAM_CHUNK];
+            let mut remaining = size;
+
+            while remaining != 0 {
+                let take = remaining.min(COOKED_STREAM_CHUNK as u64) as usize;
+                self.file.read_exact(&mut bytes[..take])?;
+                feed(&bytes[..take]);
+                remaining -= take as u64;
+            }
+
+            return Ok(size);
+        }
+
         let mut sector = [0u8; ISO_SECTOR];
         let mut remaining = size;
         let mut current_lba = lba;
-        let mut streamed = 0;
 
-        while remaining > 0 {
+        while remaining != 0 {
             let offset = self.byte_offset(current_lba, "extent")?;
             self.file.seek(SeekFrom::Start(offset))?;
             self.file.read_exact(&mut sector)?;
             let take = remaining.min(ISO_SECTOR as u64) as usize;
             feed(&sector[..take]);
             remaining -= take as u64;
-            streamed += take as u64;
             current_lba += 1;
         }
 
-        Ok(streamed)
+        Ok(size)
     }
 
     fn byte_offset(&self, lba: u64, context: &str) -> io::Result<u64> {
