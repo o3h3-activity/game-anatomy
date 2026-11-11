@@ -2,6 +2,10 @@
 name = "disc-image"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 description = "Open CUE/BIN, ISO, and MDF optical disc images and read 2048-byte user-data sectors."
+
+[lints]
+workspace = true
 
 [dependencies]

@@ -2,6 +2,10 @@
 name = "iso9660"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 description = "Bounded, cache-backed ISO 9660 file lookup over any 2048-byte sector source."
+
+[lints]
+workspace = true
 
 [dependencies]

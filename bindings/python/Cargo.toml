@@ -2,7 +2,11 @@
 name = "game-anatomy-python"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 publish = false
+
+[lints]
+workspace = true
 
 [lib]
 name = "game_anatomy"
