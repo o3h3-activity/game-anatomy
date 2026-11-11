@@ -1,0 +1,171 @@
+use std::fmt;
+use std::str::FromStr;
+
+use crate::HashError;
+
+// Generate the enum and every metadata lookup from the same declarations.
+// No discriminant-to-array ordering invariant is imposed on future platforms.
+macro_rules! platform_catalog {
+    ($($variant:ident => ($slug:literal, $name:literal, $id:literal, [$($extension:literal),*])),+ $(,)?) => {
+        /// An implemented platform-specific hash algorithm.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum Platform {
+            $(#[doc = $name] $variant),+
+        }
+
+        impl Platform {
+            /// Every supported platform selector in stable display order.
+            pub const ALL: &'static [Self] = &[$(Self::$variant),+];
+
+            /// The selector accepted by the Rust, CLI, and Python APIs.
+            pub const fn slug(self) -> &'static str {
+                match self { $(Self::$variant => $slug),+ }
+            }
+
+            /// The human-readable platform name.
+            pub const fn display_name(self) -> &'static str {
+                match self { $(Self::$variant => $name),+ }
+            }
+
+            /// The RetroAchievements console identifier for this platform.
+            pub const fn retroachievements_platform_id(self) -> u32 {
+                match self { $(Self::$variant => $id),+ }
+            }
+
+            /// Case-insensitive filename extensions which select this platform.
+            pub const fn extensions(self) -> &'static [&'static str] {
+                match self { $(Self::$variant => &[$($extension),*]),+ }
+            }
+        }
+    };
+}
+
+platform_catalog! {
+    PlayStation => ("ps1", "PlayStation", 12, []),
+    PlayStation2 => ("ps2", "PlayStation 2", 21, []),
+    PlayStationPortable => ("psp", "PlayStation Portable", 41, []),
+    SuperNintendo => ("snes", "Super Nintendo / Super Famicom", 3, ["bs", "fig", "sfc", "smc", "swc"]),
+    NintendoEntertainmentSystem => ("nes", "Nintendo Entertainment System / Famicom", 7, ["nes", "fds"]),
+    NintendoDs => ("nds", "Nintendo DS", 18, ["nds"]),
+}
+
+impl Platform {
+    pub(crate) fn info(self, identity_md5: String, serial: Option<String>) -> GameInfo {
+        GameInfo {
+            platform: Some(self),
+            serial,
+            identity_md5,
+            file_crc32: None,
+        }
+    }
+}
+
+impl fmt::Display for Platform {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.slug())
+    }
+}
+
+impl FromStr for Platform {
+    type Err = HashError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|platform| platform.slug() == value)
+            .ok_or_else(|| {
+                let supported = Self::ALL
+                    .iter()
+                    .map(|platform| platform.slug())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                HashError::new(
+                    format!("unsupported platform {value:?}; supported platforms: {supported}"),
+                )
+            })
+    }
+}
+
+/// Game metadata and its RetroAchievements-compatible identity hash.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameInfo {
+    /// The detected or explicitly selected platform; `None` for IMG fallback.
+    pub platform: Option<Platform>,
+    /// Raw boot filename (PlayStation, PlayStation 2) or PSP `DISC_ID` text,
+    /// without normalization. Always `None` for SNES, NES, DS, and IMG.
+    pub serial: Option<String>,
+    /// Lowercase, 32-character MD5 of the selected identity content.
+    pub identity_md5: String,
+    /// Lowercase, 8-character IEEE CRC32 of the complete resolved ROM file,
+    /// excluding zero-padding added only to the identity hash. Present for
+    /// SNES, NES, and DS; `None` for optical media and IMG.
+    pub file_crc32: Option<String>,
+}
+
+impl GameInfo {
+    /// The platform selector, or `"unknown"` for IMG fallback.
+    pub fn platform_slug(&self) -> &'static str {
+        self.platform.map_or("unknown", Platform::slug)
+    }
+
+    /// The RetroAchievements console ID, or `0` for IMG fallback.
+    pub fn retroachievements_platform_id(&self) -> u32 {
+        self.platform
+            .map_or(0, Platform::retroachievements_platform_id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Slugs are public selectors and IDs come from rcheevos `rc_consoles.h`;
+    /// both are consumer-visible and must not drift.
+    #[test]
+    fn catalog_selectors_and_console_ids_are_stable() {
+        let expected = [
+            (Platform::PlayStation, "ps1", 12),
+            (Platform::PlayStation2, "ps2", 21),
+            (Platform::PlayStationPortable, "psp", 41),
+            (Platform::SuperNintendo, "snes", 3),
+            (Platform::NintendoEntertainmentSystem, "nes", 7),
+            (Platform::NintendoDs, "nds", 18),
+        ];
+
+        assert_eq!(Platform::ALL.len(), expected.len());
+
+        for (platform, slug, id) in expected {
+            assert_eq!(platform.slug(), slug);
+            assert_eq!(platform.retroachievements_platform_id(), id);
+            assert_eq!(slug.parse::<Platform>().unwrap(), platform);
+        }
+    }
+
+    #[test]
+    fn img_fallback_reports_unknown_platform_and_zero_id() {
+        let info = GameInfo {
+            platform: None,
+            serial: None,
+            identity_md5: String::new(),
+            file_crc32: None,
+        };
+
+        assert_eq!(info.platform_slug(), "unknown");
+        assert_eq!(info.retroachievements_platform_id(), 0);
+    }
+
+    #[test]
+    fn invalid_selectors_are_case_sensitive_and_list_choices() {
+        for selector in ["PS1", "unknown", ""] {
+            let error = selector.parse::<Platform>().unwrap_err();
+
+            assert!(
+                error
+                    .to_string()
+                    .ends_with("supported platforms: ps1, ps2, psp, snes, nes, nds"),
+                "{error}"
+            );
+        }
+    }
+}

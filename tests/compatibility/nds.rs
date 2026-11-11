@@ -47,11 +47,10 @@ fn nds_hashes_header_arm_sections_and_banner_in_reference_order() {
     assert_eq!(
         game_info(image.path()).unwrap(),
         GameInfo {
-            platform: "nds",
+            platform: Some(Platform::NintendoDs),
             serial: None,
             identity_md5: expected.into(),
             file_crc32: Some(file_crc32(image.path())),
-            retroachievements_platform_id: 18,
         }
     );
 

@@ -108,11 +108,10 @@ fn snes_known_hashes_cover_mapping_modes_and_copier_headers() {
             assert_eq!(
                 game_info(image).unwrap(),
                 GameInfo {
-                    platform: "snes",
+                    platform: Some(Platform::SuperNintendo),
                     serial: None,
                     identity_md5: expected.into(),
                     file_crc32: Some(file_crc32(image)),
-                    retroachievements_platform_id: 3,
                 },
                 "{name}: {}",
                 image.display()
@@ -185,11 +184,10 @@ fn snes_extension_hints_follow_the_resolved_playlist_entry() {
     assert_eq!(
         game_info(playlist.path()).unwrap(),
         GameInfo {
-            platform: "snes",
+            platform: Some(Platform::SuperNintendo),
             serial: None,
             identity_md5: expected.into(),
             file_crc32: Some(file_crc32(image.path())),
-            retroachievements_platform_id: 3,
         }
     );
 }
@@ -308,6 +306,6 @@ fn snes_rejects_missing_rom_payload_and_does_not_override_pbp_media() {
 
     let info = game_info(pbp.path()).unwrap();
 
-    assert_eq!(info.platform, "psp");
+    assert_eq!(info.platform, Some(Platform::PlayStationPortable));
     assert_eq!(info.identity_md5, "67c125036bf47ede8ce642c05f304fb0");
 }

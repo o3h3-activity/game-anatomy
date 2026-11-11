@@ -3,7 +3,40 @@ use std::process::ExitCode;
 
 use game_anatomy::{Platform, generate_hash, generate_hash_with_platform};
 
-const USAGE: &str = "Usage: game-anatomy [--platform ps1|ps2|psp|snes|nes|nds] [--] <path>\n\nAuto-selects supported media from contents or Nintendo DS .nds, NES .nes/.fds, and SNES .bs/.fig/.sfc/.smc/.swc hints unless a platform is selected.\nUnselected .img files hash their unmodified prefix, up to 64 MiB, without console detection.\nExplicit selection chooses a hasher; it does not enable unsupported formats or ZIPs.\nPrints only the RetroAchievements-compatible MD5.";
+fn supported_selectors(separator: &str) -> String {
+    let mut selectors = String::with_capacity(
+        Platform::ALL
+            .iter()
+            .map(|platform| platform.slug().len())
+            .sum::<usize>()
+            + separator
+                .len()
+                .saturating_mul(Platform::ALL.len().saturating_sub(1)),
+    );
+
+    for (index, platform) in Platform::ALL.iter().enumerate() {
+        if index != 0 {
+            selectors.push_str(separator);
+        }
+        selectors.push_str(platform.slug());
+    }
+
+    selectors
+}
+
+fn usage() -> String {
+    let selectors = supported_selectors("|");
+
+    format!(
+        "Usage: game-anatomy [--platform {selectors}] [--] <path>\n\n\
+         Auto-selects supported media from contents or Nintendo DS .nds, NES .nes/.fds, and \
+         SNES .bs/.fig/.sfc/.smc/.swc hints unless a platform is selected.\n\
+         Unselected .img files hash their unmodified prefix, up to 64 MiB, without console \
+         detection.\n\
+         Explicit selection chooses a hasher; it does not enable unsupported formats or ZIPs.\n\
+         Prints only the RetroAchievements-compatible MD5."
+    )
+}
 
 fn run() -> Result<(), String> {
     let mut args = std::env::args_os().skip(1);
@@ -15,7 +48,7 @@ fn run() -> Result<(), String> {
         if options && arg == "--" {
             options = false;
         } else if options && (arg == "--help" || arg == "-h") {
-            println!("{USAGE}");
+            println!("{}", usage());
 
             return Ok(());
         } else if options && arg == "--platform" {
@@ -25,7 +58,7 @@ fn run() -> Result<(), String> {
 
             let value = args
                 .next()
-                .ok_or("--platform requires ps1, ps2, psp, snes, nes, or nds")?;
+                .ok_or_else(|| format!("--platform requires {}", supported_selectors(", ")))?;
 
             platform = Some(
                 value
@@ -44,7 +77,7 @@ fn run() -> Result<(), String> {
         }
     }
 
-    let path = path.ok_or(USAGE)?;
+    let path = path.ok_or_else(usage)?;
 
     let md5 = match platform {
         Some(platform) => generate_hash_with_platform(&path, platform),
@@ -60,7 +93,6 @@ fn run() -> Result<(), String> {
 fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
-
         Err(error) => {
             eprintln!("game-anatomy: {error}");
 

@@ -20,11 +20,10 @@ fn check_hash(path: &Path, expected: &str) {
     assert_eq!(
         game_info_with_platform(path, Platform::NintendoEntertainmentSystem).unwrap(),
         GameInfo {
-            platform: "nes",
+            platform: Some(Platform::NintendoEntertainmentSystem),
             serial: None,
             identity_md5: expected.into(),
             file_crc32: Some(file_crc32(path)),
-            retroachievements_platform_id: 7,
         }
     );
 
@@ -50,7 +49,7 @@ fn nes_headers_do_not_change_the_payload_hash() {
         check_hash(image.path(), expected);
 
         let info = game_info(image.path()).unwrap();
-        assert_eq!(info.platform, "nes");
+        assert_eq!(info.platform, Some(Platform::NintendoEntertainmentSystem));
         assert_eq!(info.identity_md5, expected);
         assert_eq!(info.file_crc32, Some(file_crc32(image.path())));
     }
@@ -81,7 +80,10 @@ fn nes_headerless_roms_need_a_hint_or_explicit_selection() {
             assert!(generate_hash(image.path()).is_err());
         } else {
             check_reference(image.path(), "0", expected);
-            assert_eq!(game_info(image.path()).unwrap().platform, "nes");
+            assert_eq!(
+                game_info(image.path()).unwrap().platform,
+                Some(Platform::NintendoEntertainmentSystem)
+            );
             assert_eq!(generate_hash(image.path()).unwrap(), expected);
         }
     }
@@ -145,12 +147,12 @@ fn nes_selection_follows_playlists_and_does_not_override_explicit_platforms() {
     let expected = "221994040b14294bdf7fbc128e66633c";
     check_reference(playlist.path(), "0", expected);
     let info = game_info(playlist.path()).unwrap();
-    assert_eq!(info.platform, "nes");
+    assert_eq!(info.platform, Some(Platform::NintendoEntertainmentSystem));
     assert_eq!(info.identity_md5, expected);
 
     let snes = game_info_with_platform(image.path(), Platform::SuperNintendo).unwrap();
-    assert_eq!(snes.platform, "snes");
-    assert_eq!(snes.retroachievements_platform_id, 3);
+    assert_eq!(snes.platform, Some(Platform::SuperNintendo));
+    assert_eq!(snes.retroachievements_platform_id(), 3);
     assert!(game_info_with_platform(image.path(), Platform::PlayStation).is_err());
 
     let hinted_snes = write_bytes("sfc", &[b'a'; 8192]);
@@ -169,7 +171,7 @@ fn snes_hints_outrank_nes_header_magic() {
         check_reference(image.path(), "0", expected);
 
         let info = game_info(image.path()).unwrap();
-        assert_eq!(info.platform, "snes");
+        assert_eq!(info.platform, Some(Platform::SuperNintendo));
         assert_eq!(info.identity_md5, expected);
         check_hash(image.path(), "967bb8b5e6ef3d6cb034dc334f47c1b4");
     }
@@ -183,7 +185,7 @@ fn nes_hints_do_not_override_pbp_magic() {
 
     let info = game_info(image.path()).unwrap();
 
-    assert_eq!(info.platform, "psp");
+    assert_eq!(info.platform, Some(Platform::PlayStationPortable));
     assert_eq!(info.identity_md5, "67c125036bf47ede8ce642c05f304fb0");
     assert!(game_info_with_platform(image.path(), Platform::NintendoEntertainmentSystem).is_err());
 }

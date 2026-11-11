@@ -21,11 +21,10 @@ fn img_fallback_keeps_header_bytes_without_inferring_a_console() {
         assert_eq!(
             game_info(image.path()).unwrap(),
             GameInfo {
-                platform: "unknown",
+                platform: None,
                 serial: None,
                 identity_md5: expected.into(),
                 file_crc32: None,
-                retroachievements_platform_id: 0,
             }
         );
     }
@@ -74,11 +73,10 @@ fn img_fallback_does_not_override_explicit_ds_selection() {
     assert_eq!(
         game_info_with_platform(image.path(), Platform::NintendoDs).unwrap(),
         GameInfo {
-            platform: "nds",
+            platform: Some(Platform::NintendoDs),
             serial: None,
             identity_md5: ds.into(),
             file_crc32: Some(file_crc32(image.path())),
-            retroachievements_platform_id: 18,
         }
     );
 }

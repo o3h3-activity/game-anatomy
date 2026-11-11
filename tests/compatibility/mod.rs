@@ -175,7 +175,8 @@ fn check_image(case: &Case, layout: &str, image: &Path, reference: Option<&std::
     assert_eq!(info.identity_md5, case.expected, "{context}: known hash");
 
     assert_eq!(
-        info.retroachievements_platform_id, case.console_id,
+        info.retroachievements_platform_id(),
+        case.console_id,
         "{context}: console"
     );
 
@@ -197,7 +198,7 @@ fn raw_sectors(cooked: &[u8], mode: u8) -> Vec<u8> {
                 .iter_mut()
                 .zip([address / (60 * 75), address / 75 % 60, address % 75])
         {
-            *byte = ((value / 10) << 4 | value % 10) as u8;
+            *byte = (((value / 10) << 4) | (value % 10)) as u8;
         }
 
         sector[15] = mode;

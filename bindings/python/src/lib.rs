@@ -34,8 +34,10 @@ fn generate_hash(py: Python<'_>, path: PathBuf, platform: Option<&str>) -> PyRes
         })
         .map_err(|error| PyRuntimeError::new_err(error.to_string()))?;
 
+    let platform_slug = info.platform_slug();
+    let retroachievements_platform_id = info.retroachievements_platform_id();
     let result = PyDict::new(py);
-    result.set_item("platform", info.platform)?;
+    result.set_item("platform", platform_slug)?;
     result.set_item("serial", info.serial)?;
     result.set_item("identity_md5", info.identity_md5)?;
 
@@ -45,7 +47,7 @@ fn generate_hash(py: Python<'_>, path: PathBuf, platform: Option<&str>) -> PyRes
 
     result.set_item(
         "retroachievements_platform_id",
-        info.retroachievements_platform_id,
+        retroachievements_platform_id,
     )?;
 
     Ok(result.unbind())

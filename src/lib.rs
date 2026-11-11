@@ -91,6 +91,7 @@
 //! a `.nds` filename hint or an explicit platform; logo/CRC validation is not required.
 
 mod hash;
+mod platform;
 mod serial;
 
 use std::fmt;
@@ -124,73 +125,7 @@ impl From<String> for HashError {
     }
 }
 
-/// An implemented platform-specific hash algorithm.
-///
-/// String selectors use the exact slugs `ps1`, `ps2`, `psp`, `snes`, `nes`, and `nds`. Unknown or
-/// unimplemented platforms are rejected rather than treated as generic MD5.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Platform {
-    /// PlayStation (RetroAchievements console ID 12).
-    PlayStation,
-
-    /// PlayStation 2 (RetroAchievements console ID 21).
-    PlayStation2,
-
-    /// PlayStation Portable (RetroAchievements console ID 41).
-    PlayStationPortable,
-
-    /// Super Nintendo / Super Famicom (RetroAchievements console ID 3).
-    SuperNintendo,
-
-    /// Nintendo Entertainment System / Famicom (RetroAchievements console ID 7).
-    NintendoEntertainmentSystem,
-
-    /// Nintendo DS (RetroAchievements console ID 18).
-    NintendoDs,
-}
-
-impl std::str::FromStr for Platform {
-    type Err = HashError;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        match value {
-            "ps1" => Ok(Self::PlayStation),
-            "ps2" => Ok(Self::PlayStation2),
-            "psp" => Ok(Self::PlayStationPortable),
-            "snes" => Ok(Self::SuperNintendo),
-            "nes" => Ok(Self::NintendoEntertainmentSystem),
-            "nds" => Ok(Self::NintendoDs),
-
-            _ => Err(HashError::new(format!(
-                "unsupported platform {value:?}; supported platforms: ps1, ps2, psp, snes, nes, nds"
-            ))),
-        }
-    }
-}
-
-/// Game metadata and its RetroAchievements-compatible identity hash.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GameInfo {
-    /// Platform slug: `ps1`, `ps2`, `psp`, `snes`, `nes`, `nds`, or `unknown` for IMG fallback.
-    pub platform: &'static str,
-
-    /// Raw boot filename or PSP `DISC_ID` text, without normalization.
-    /// Always `None` for SNES, NES, DS, and generic IMG hashing.
-    pub serial: Option<String>,
-
-    /// Lowercase, 32-character MD5 of the selected identity content.
-    pub identity_md5: String,
-
-    /// Lowercase, 8-character IEEE CRC32 of the entire resolved ROM file.
-    /// Includes headers, wrappers, padding stored in the file, and bytes beyond
-    /// identity-hash limits; excludes zero-padding added only to the identity hash.
-    /// Present only for SNES, NES (including FDS), and Nintendo DS.
-    pub file_crc32: Option<String>,
-
-    /// RetroAchievements console ID: PS1 = 12, PS2 = 21, PSP = 41, SNES = 3, NES = 7, DS = 18.
-    /// Generic IMG fallback uses 0 (unknown); it does not identify a console.
-    pub retroachievements_platform_id: u32,
-}
+pub use platform::{GameInfo, Platform};
 
 /// Hash game content and return its platform, optional serial, and cartridge CRC32.
 ///

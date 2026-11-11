@@ -37,11 +37,10 @@ fn ps1_matches_pinned_rcheevos_vector() {
     assert_eq!(
         game_info(iso.path()).unwrap(),
         GameInfo {
-            platform: "ps1",
+            platform: Some(Platform::PlayStation),
             serial: Some("SLUS_000.00".into()),
             identity_md5: "1d87789d1cb20d79d9ddba593cffd167".into(),
             file_crc32: None,
-            retroachievements_platform_id: 12,
         }
     );
 }
@@ -53,11 +52,10 @@ fn ps2_matches_pinned_rcheevos_vector() {
     assert_eq!(
         game_info(iso.path()).unwrap(),
         GameInfo {
-            platform: "ps2",
+            platform: Some(Platform::PlayStation2),
             serial: Some("SLUS_999.99".into()),
             identity_md5: "9745cd29905510c2ea5f801075753cf8".into(),
             file_crc32: None,
-            retroachievements_platform_id: 21,
         }
     );
 }
@@ -77,11 +75,10 @@ fn psp_iso_matches_pinned_rcheevos_vector() {
     assert_eq!(
         game_info(iso.path()).unwrap(),
         GameInfo {
-            platform: "psp",
+            platform: Some(Platform::PlayStationPortable),
             serial: None,
             identity_md5: "6b0388bbe348d7be48ee81a5737e80ba".into(),
             file_crc32: None,
-            retroachievements_platform_id: 41,
         }
     );
 }
@@ -185,14 +182,14 @@ fn explicit_platform_resolves_ambiguous_content_and_playlist_selection() {
 
     for path in [iso.path(), playlist.path()] {
         let ps1 = game_info_with_platform(path, Platform::PlayStation).unwrap();
-        assert_eq!(ps1.platform, "ps1");
-        assert_eq!(ps1.retroachievements_platform_id, 12);
+        assert_eq!(ps1.platform, Some(Platform::PlayStation));
+        assert_eq!(ps1.retroachievements_platform_id(), 12);
         assert_eq!(ps1.serial, None);
         assert_eq!(ps1.identity_md5, "501f5882147cac7900455053a479b219");
 
         let ps2 = game_info_with_platform(path, Platform::PlayStation2).unwrap();
-        assert_eq!(ps2.platform, "ps2");
-        assert_eq!(ps2.retroachievements_platform_id, 21);
+        assert_eq!(ps2.platform, Some(Platform::PlayStation2));
+        assert_eq!(ps2.retroachievements_platform_id(), 21);
         assert_eq!(ps2.serial.as_deref(), Some("SLUS_999.99"));
         assert_eq!(ps2.identity_md5, "9745cd29905510c2ea5f801075753cf8");
     }
@@ -387,9 +384,9 @@ fn psp_serial_comes_from_sfo_in_iso_and_pbp() {
 
     let info = game_info(iso.path()).unwrap();
 
-    assert_eq!(info.platform, "psp");
+    assert_eq!(info.platform, Some(Platform::PlayStationPortable));
     assert_eq!(info.serial.as_deref(), Some("ULUS12345"));
-    assert_eq!(info.retroachievements_platform_id, 41);
+    assert_eq!(info.retroachievements_platform_id(), 41);
     assert_eq!(info.identity_md5, "c9962e8966477619f68f9d04dfd0e828");
 
     let mut pbp = Vec::from(&b"\0PBP\0\0\x01\0"[..]);
@@ -404,9 +401,9 @@ fn psp_serial_comes_from_sfo_in_iso_and_pbp() {
     let file = write_bytes("pbp", &pbp);
 
     let info = game_info(file.path()).unwrap();
-    assert_eq!(info.platform, "psp");
+    assert_eq!(info.platform, Some(Platform::PlayStationPortable));
     assert_eq!(info.serial.as_deref(), Some("ULUS12345"));
-    assert_eq!(info.retroachievements_platform_id, 41);
+    assert_eq!(info.retroachievements_platform_id(), 41);
     assert_eq!(info.identity_md5, "93d615faa6dc66332a8bce2f53241d5a");
 
     // Invalid metadata must not make an otherwise hashable PBP fail.

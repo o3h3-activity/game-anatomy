@@ -16,12 +16,6 @@ use crate::{GameInfo, HashError, Platform, serial};
 
 const MAX_INPUT_BYTES: u64 = 64 * 1024 * 1024;
 
-/// Case-insensitive filename extensions rcheevos maps to SNES.
-const SNES_EXTENSIONS: [&str; 5] = ["bs", "fig", "sfc", "smc", "swc"];
-
-/// Upstream maps both cartridge and Famicom disk extensions to NES (console 7).
-const NES_EXTENSIONS: [&str; 2] = ["nes", "fds"];
-
 /// Adapts a [`DiscImage`] to [`SectorSource`]; the orphan rule forbids a direct
 /// impl here because both the trait and the type are foreign to this crate.
 struct DiscSectors(DiscImage);
@@ -41,25 +35,13 @@ impl SectorSource for DiscSectors {
 
 type TargetedIso<'a> = iso9660::TargetedIso<'a, DiscSectors>;
 
-impl Platform {
-    fn info(self, identity_md5: String, serial: Option<String>) -> GameInfo {
-        let (platform, retroachievements_platform_id) = match self {
-            Self::PlayStation => ("ps1", 12),
-            Self::PlayStation2 => ("ps2", 21),
-            Self::PlayStationPortable => ("psp", 41),
-            Self::SuperNintendo => ("snes", 3),
-            Self::NintendoEntertainmentSystem => ("nes", 7),
-            Self::NintendoDs => ("nds", 18),
-        };
-
-        GameInfo {
-            platform,
-            serial,
-            identity_md5,
-            file_crc32: None,
-            retroachievements_platform_id,
-        }
-    }
+fn has_hint(path: &Path, platform: Platform) -> bool {
+    path.extension().is_some_and(|extension| {
+        platform
+            .extensions()
+            .iter()
+            .any(|hint| extension.eq_ignore_ascii_case(hint))
+    })
 }
 
 pub(crate) fn generate_hash(input: &Path, platform: Option<Platform>) -> Result<String, HashError> {
@@ -85,11 +67,10 @@ fn inspect(
     {
         // Upstream has no IMG console mapping and hashes its unmodified prefix.
         return Ok(GameInfo {
-            platform: "unknown",
+            platform: None,
             serial: None,
             identity_md5: hash_file_prefix(input)?,
             file_crc32: None,
-            retroachievements_platform_id: 0,
         });
     }
 
@@ -110,9 +91,7 @@ fn inspect(
 
     if platform == Some(Platform::NintendoDs)
         || (platform.is_none()
-            && input
-                .extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("nds")))
+            && has_hint(input, Platform::NintendoDs))
     {
         return hash_nds(input, include_metadata);
     }
@@ -121,22 +100,14 @@ fn inspect(
     // ROMs with incomplete headers and outrank NES/FDS magic, as upstream selects
     // by extension. Explicit selection never consults these hints. Without a hint,
     // the header probe runs before optical media parsing.
-    let snes_hint = input.extension().is_some_and(|extension| {
-        SNES_EXTENSIONS
-            .iter()
-            .any(|hint| extension.eq_ignore_ascii_case(hint))
-    });
+    let snes_hint = has_hint(input, Platform::SuperNintendo);
 
     let has_nes_header = magic == *b"NES\x1a" || magic == *b"FDS\x1a";
 
     if platform == Some(Platform::NintendoEntertainmentSystem)
         || (platform.is_none()
             && ((has_nes_header && !snes_hint)
-                || input.extension().is_some_and(|extension| {
-                    NES_EXTENSIONS
-                        .iter()
-                        .any(|hint| extension.eq_ignore_ascii_case(hint))
-                })))
+                || has_hint(input, Platform::NintendoEntertainmentSystem)))
     {
         return hash_nes(input, has_nes_header, include_metadata);
     }
