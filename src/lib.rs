@@ -9,41 +9,17 @@
 //!
 //! # Python bindings
 //!
-//! Build the Linux extension with `make -C bindings/python`. The default target
-//! is `x86_64-unknown-linux-gnu` (override with `TARGET=...`); the output is
-//! `bindings/python/out/game_anatomy.abi3.so`, compatible with CPython 3.11+.
-//! Add that directory to `PYTHONPATH` before importing:
-//!
-//! ```python
-//! from pathlib import Path
-//! from game_anatomy import generate_hash
-//!
-//! info = generate_hash(Path("game.iso"))  # str paths also work
-//! md5 = info["identity_md5"]
-//! ```
-//! Use `generate_hash(path, platform="ps2")` to explicitly select a hasher.
-//! The keyword-only `platform` defaults to `None` (auto-detect). Unsupported
+//! For Steam Deck plugins, `make -C bindings/python` builds the standalone
+//! `bindings/python/out/game_anatomy.abi3.so` extension for CPython 3.11+.
+//! The standalone extension exposes
+//! `generate_hash(path, *, platform=None)`,
+//! which returns an MD5 string, and `game_info(path, *, platform=None)`, which
+//! returns metadata. Both accept `str` and `PathLike` inputs. Invalid platform
 //! selectors raise `ValueError`; hashing failures raise `RuntimeError`.
 //!
-//! The binding releases the GIL while hashing and returns a dictionary:
-//!
-//! - `platform`: detected or selected slug (`ps1`, `ps2`, `psp`, `snes`, `nes`, or `nds`);
-//!   `unknown` for the automatic IMG fallback, which does not identify a console.
-//! - `serial`: raw boot filename or PSP `DISC_ID` text; `None` for cartridges or if unavailable.
-//!   Case, punctuation, and text whitespace are preserved; no normalization or
-//!   serial-format validation is performed.
-//! - `identity_md5`: lowercase, 32-character RetroAchievements-compatible MD5.
-//! - `file_crc32`: present only for NES/Famicom (including FDS), SNES, and Nintendo DS.
-//!   Lowercase, 8-character IEEE CRC32 of every byte in the resolved ROM file,
-//!   including headers, wrappers, and padding stored in the file (not the zero-padding
-//!   added to the identity hash), with no size cap. Independent of `identity_md5`;
-//!   omitted for other platforms.
-//! - `retroachievements_platform_id`: console ID (PS1 = 12, PS2 = 21, PSP = 41,
-//!   SNES = 3, NES = 7, Nintendo DS = 18, unknown IMG = 0),
-//!   as defined in [rcheevos](https://github.com/RetroAchievements/rcheevos/blob/master/include/rc_consoles.h).
-//!
-//! Hashing failures raise `RuntimeError`. The Rust [`generate_hash`] API and
-//! CLI remain hash-only; Rust callers can use [`game_info`] for metadata.
+//! `game_info` returns `platform`, `serial`, `identity_md5`, and
+//! `retroachievements_platform_id`. It includes `file_crc32` only for platforms
+//! whose hash metadata provides one.
 //!
 //! # Platform selection
 //!

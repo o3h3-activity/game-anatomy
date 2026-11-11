@@ -28,9 +28,10 @@ export PYTHONPATH="$PWD/bindings/python/out${PYTHONPATH:+:$PYTHONPATH}"
 The default build targets x86-64 Linux and CPython 3.11+.
 
 ```python
-from game_anatomy import generate_hash
+from game_anatomy import game_info, generate_hash
 
-info = generate_hash("game.iso")  # also accepts pathlib.Path
+md5 = generate_hash("game.iso")  # also accepts pathlib.Path
+info = game_info("game.iso")
 # {
 #     "platform": "ps2",
 #     "serial": "SLUS_208.31",

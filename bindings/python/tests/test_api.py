@@ -1,0 +1,78 @@
+import hashlib
+from pathlib import Path
+import tempfile
+import unittest
+import zlib
+
+import game_anatomy
+
+
+class ApiTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary_directory = tempfile.TemporaryDirectory()
+        self.path = Path(self.temporary_directory.name) / "fixture-ゲーム.nes"
+        self.payload = b"portable Python wheel fixture"
+        self.image = b"NES\x1a" + bytes(12) + self.payload
+        self.path.write_bytes(self.image)
+
+    def tearDown(self):
+        self.temporary_directory.cleanup()
+
+    def test_generate_hash_returns_identity_md5_for_pathlike(self):
+        self.assertEqual(
+            game_anatomy.generate_hash(self.path),
+            hashlib.md5(self.payload).hexdigest(),
+        )
+
+    def test_game_info_returns_typed_metadata(self):
+        self.assertEqual(
+            game_anatomy.game_info(self.path),
+            {
+                "platform": "nes",
+                "serial": None,
+                "identity_md5": hashlib.md5(self.payload).hexdigest(),
+                "file_crc32": f"{zlib.crc32(self.image):08x}",
+                "retroachievements_platform_id": 7,
+            },
+        )
+
+    def test_explicit_selection_overrides_img_fallback(self):
+        image = self.path.with_suffix(".img")
+        self.path.rename(image)
+        self.assertEqual(
+            game_anatomy.generate_hash(image),
+            hashlib.md5(self.image).hexdigest(),
+        )
+        self.assertEqual(
+            game_anatomy.generate_hash(image, platform="nes"),
+            hashlib.md5(self.payload).hexdigest(),
+        )
+
+    def test_img_fallback_reports_unknown_platform(self):
+        image = self.path.with_suffix(".img")
+        self.path.rename(image)
+        self.assertEqual(
+            game_anatomy.game_info(image),
+            {
+                "platform": "unknown",
+                "serial": None,
+                "identity_md5": hashlib.md5(self.image).hexdigest(),
+                "retroachievements_platform_id": 0,
+            },
+        )
+
+    def test_supported_platforms_are_the_accepted_selectors(self):
+        self.assertEqual(
+            game_anatomy.SUPPORTED_PLATFORMS,
+            ("ps1", "ps2", "psp", "snes", "nes", "nds"),
+        )
+
+    def test_errors_are_mapped_for_python_callers(self):
+        with self.assertRaisesRegex(ValueError, "supported platforms: ps1, ps2"):
+            game_anatomy.generate_hash(self.path, platform="unknown")
+        with self.assertRaises(RuntimeError):
+            game_anatomy.game_info(self.path.with_name("missing.nes"))
+
+
+if __name__ == "__main__":
+    unittest.main()
