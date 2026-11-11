@@ -25,7 +25,7 @@ def build_cli():
         cwd=ROOT,
     )
 
-    return target_dir / "debug" / "game-anatomy"
+    return target_dir / "debug" / f"game-anatomy{'.exe' if os.name == 'nt' else ''}"
 
 
 def compare_nes(directory, reference, cli):
@@ -157,7 +157,10 @@ def main():
     print(f"Comparing against rcheevos {REVISION} (verified SHA-256)", flush=True)
 
     subprocess.run(
-        ["cargo", "test", "--test", "hashing", args.filter, "--", "--nocapture"],
+        # A test-name filter makes cargo build the PyO3 cdylib's harness, which
+        # links libpython; the bindings have no Rust tests, so exclude them.
+        ["cargo", "test", "--workspace", "--exclude", "game-anatomy-python",
+         args.filter, "--", "--nocapture"],
         check=True,
         cwd=ROOT,
         env={**os.environ, "RCHEEVOS_REFERENCE": str(binary)},
