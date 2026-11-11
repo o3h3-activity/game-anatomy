@@ -62,5 +62,18 @@ pub(super) fn cases() -> Vec<Case> {
             expected: "3cdfa2a62a0bdb1a4b2a2611ac817108",
             serial: Some("sLpS_257.21"),
         },
+        Case {
+            name: "ps2_boot2_device_prefix_is_optional",
+            console_id: 21,
+            files: vec![
+                IsoFile::new(
+                    "SYSTEM.CNF",
+                    b"BOOT2 = \\SLUS_210.01;1\nVMODE = NTSC\n".to_vec(),
+                ),
+                IsoFile::new("SLUS_210.01", elf_payload(4111, 0x5d)),
+            ],
+            expected: "25617ab56e76950618849ffa75f94003",
+            serial: Some("SLUS_210.01"),
+        },
     ]
 }

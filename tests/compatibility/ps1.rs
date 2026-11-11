@@ -73,5 +73,19 @@ pub(super) fn cases() -> Vec<Case> {
             expected: "0b24c0e52350f5c09cf9b0bebce3d5d3",
             serial: None,
         },
+        Case {
+            name: "ps1_lowercase_or_indented_boot_keys_fall_back_to_psx_exe",
+            console_id: 12,
+            files: vec![
+                IsoFile::new(
+                    "SYSTEM.CNF",
+                    b"boot = cdrom:\\SLUS_123.45;1\n  BOOT = cdrom:\\SLUS_123.45;1\n".to_vec(),
+                ),
+                IsoFile::new("PSX.EXE", psx_executable(b'L', 0x0800, b'l', 100)),
+                IsoFile::new("SLUS_123.45", psx_executable(b'U', 0x0800, b'u', 100)),
+            ],
+            expected: "19e34dbc4a884b32ca22bce03a41c6a3",
+            serial: None,
+        },
     ]
 }

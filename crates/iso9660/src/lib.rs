@@ -219,6 +219,23 @@ impl DirEntry {
 
         Ok(bytes)
     }
+
+    /// Read the whole first logical sector of this entry's data, including
+    /// bytes past its declared size, as rcheevos does for boot metadata.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the entry has no extent or the sector is unavailable.
+    pub fn first_sector<S: SectorSource>(&self, disc: &mut S) -> io::Result<[u8; ISO_SECTOR]> {
+        let extent = self.extents.first().ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{} has no data extent", self.name),
+            )
+        })?;
+
+        disc.read_lba(u64::from(extent.lba))
+    }
 }
 
 fn parse_dir_record(record: &[u8]) -> Result<DirEntry, String> {
@@ -555,6 +572,15 @@ impl<'a, S: SectorSource> TargetedIso<'a, S> {
         F: FnMut(&[u8]),
     {
         entry.stream(self.disc, size, feed)
+    }
+
+    /// Read the first sector of `entry`; see [`DirEntry::first_sector`].
+    ///
+    /// # Errors
+    ///
+    /// As [`DirEntry::first_sector`].
+    pub fn read_first_sector(&mut self, entry: &DirEntry) -> io::Result<[u8; ISO_SECTOR]> {
+        entry.first_sector(self.disc)
     }
 
     fn read_directory(&mut self, entry: &DirEntry) -> Result<&[DirEntry], String> {
