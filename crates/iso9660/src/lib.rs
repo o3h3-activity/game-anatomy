@@ -588,15 +588,11 @@ impl<'a> DirectoryParser<'a> {
                         format!("multi-extent size overflow for {}", entry.name),
                     )
                 })?;
-                last.extents.extend(
-                    entry
-                        .extents
-                        .into_iter()
-                        .map(|extent| FileExtent {
-                            logical_start,
-                            ..extent
-                        }),
-                );
+                last.extents
+                    .extend(entry.extents.into_iter().map(|extent| FileExtent {
+                        logical_start,
+                        ..extent
+                    }));
                 last.flags = entry.flags;
             } else {
                 entries.push(entry);
