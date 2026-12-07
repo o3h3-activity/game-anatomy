@@ -7,6 +7,8 @@ use md5::{Digest, Md5};
 use crate::{GameInfo, HashError, Platform};
 
 pub(crate) const MAX_INPUT_BYTES: u64 = 64 * 1024 * 1024;
+/// Largest standalone cartridge ROM, header included, whose whole-file MD5 is reported.
+pub(crate) const MAX_FILE_MD5_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Hashes the identity range and, when requested, the complete file in one pass.
 ///

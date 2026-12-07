@@ -50,7 +50,8 @@ fn generate_hash(py: Python<'_>, path: PathBuf, platform: Option<&str>) -> PyRes
 /// The returned dictionary always contains `platform`, `serial`, `identity_md5`,
 /// and `retroachievements_platform_id`. It contains `file_crc32` only when the
 /// selected platform provides it, and `file_md5` (lowercase MD5 of every file
-/// byte) only for a directly named, regular, headered NES ROM of at most 16 MiB.
+/// byte) only for a directly named, regular SNES ROM or headered NES ROM of at
+/// most 16 MiB.
 /// Absent keys are omitted, never `None`. Path and platform selection semantics
 /// match `generate_hash`.
 #[pyfunction]

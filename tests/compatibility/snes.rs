@@ -2,7 +2,7 @@ use std::fs::OpenOptions;
 use std::path::Path;
 
 use super::check_reference;
-use crate::common::{file_crc32, write_bytes};
+use crate::common::{file_crc32, file_md5, write_bytes};
 use game_anatomy::{
     ErrorKind, GameInfo, Platform, game_info, generate_hash, generate_hash_with_platform,
 };
@@ -114,7 +114,7 @@ fn snes_known_hashes_cover_mapping_modes_and_copier_headers() {
                     serial: None,
                     identity_md5: expected.into(),
                     file_crc32: Some(file_crc32(image)),
-                    file_md5: None,
+                    file_md5: Some(file_md5(image)),
                 },
                 "{name}: {}",
                 image.display()
@@ -142,6 +142,54 @@ fn snes_file_crc32_includes_the_copier_header() {
     // Pinned zlib.crc32 values of the exact bytes written, independent of crc32fast.
     assert_eq!(raw_info.file_crc32.as_deref(), Some("fcbffd0b"));
     assert_eq!(copied_info.file_crc32.as_deref(), Some("7fd63dba"));
+}
+
+#[test]
+fn snes_file_md5_covers_every_byte_including_the_copier_header() {
+    // Copier headers are recognized only on 8 KiB-aligned payloads; the copied
+    // dump still spans several read chunks and ends mid-chunk.
+    let rom_bytes: Vec<u8> = (0..=255).cycle().take(3 * 64 * 1024).collect();
+    let mut copied_bytes = vec![0x42; 512];
+    copied_bytes.extend_from_slice(&rom_bytes);
+
+    let raw = write_bytes("sfc", &rom_bytes);
+    let copied = write_bytes("smc", &copied_bytes);
+
+    let raw_info = game_info(raw.path()).unwrap();
+    let copied_info = game_info(copied.path()).unwrap();
+
+    assert_eq!(raw_info.file_md5, Some(file_md5(raw.path())));
+    assert_eq!(copied_info.file_md5, Some(file_md5(copied.path())));
+    assert_ne!(raw_info.file_md5, copied_info.file_md5);
+    // The identity MD5 still skips the copier header, so both dumps share it.
+    assert_eq!(raw_info.identity_md5, copied_info.identity_md5);
+    assert_ne!(Some(copied_info.identity_md5), copied_info.file_md5);
+}
+
+#[test]
+fn snes_file_md5_is_reported_up_to_sixteen_mebibytes_inclusive() {
+    const MAX_FILE_MD5_BYTES: u64 = 16 * 1024 * 1024;
+
+    for (size, reported) in [(MAX_FILE_MD5_BYTES, true), (MAX_FILE_MD5_BYTES + 1, false)] {
+        let image = write_bytes("sfc", &[0x42; 8192]);
+        OpenOptions::new()
+            .write(true)
+            .open(image.path())
+            .unwrap()
+            .set_len(size)
+            .unwrap();
+        image.overwrite(size - 4, b"tail");
+
+        let info = game_info(image.path()).unwrap();
+
+        assert_eq!(
+            info.file_md5,
+            reported.then(|| file_md5(image.path())),
+            "{size}"
+        );
+        // The whole-file CRC32 is unaffected by the MD5 cap.
+        assert_eq!(info.file_crc32, Some(file_crc32(image.path())), "{size}");
+    }
 }
 
 #[test]
@@ -191,6 +239,7 @@ fn snes_extension_hints_follow_the_resolved_playlist_entry() {
             serial: None,
             identity_md5: expected.into(),
             file_crc32: Some(file_crc32(image.path())),
+            // A playlist entry is not the exact standalone file.
             file_md5: None,
         }
     );
@@ -293,6 +342,7 @@ fn snes_caps_input_before_deciding_whether_to_skip_a_copier_header() {
 
     assert_eq!(info.identity_md5, expected);
     assert_eq!(info.file_crc32, Some(file_crc32(image.path())));
+    assert_eq!(info.file_md5, None);
 }
 
 #[test]

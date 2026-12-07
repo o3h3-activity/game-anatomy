@@ -105,10 +105,11 @@ pub struct GameInfo {
     pub file_crc32: Option<String>,
     /// Lowercase, 32-character MD5 of every byte of the exact standalone file,
     /// offset zero through EOF, header included. Present only from [`game_info`]
-    /// and [`game_info_with_platform`] for a directly named regular file with an
-    /// iNES / NES 2.0 header, larger than that 16-byte header and at most 16 MiB.
-    /// `None` for every other input, including headerless NES ROMs, FDS images,
-    /// playlist entries, and files that change size while being read.
+    /// and [`game_info_with_platform`] for a directly named regular file of at
+    /// most 16 MiB that is a SNES ROM, or an NES ROM with an iNES / NES 2.0
+    /// header larger than that 16-byte header. `None` for every other input,
+    /// including headerless NES ROMs, FDS images, playlist entries, and files
+    /// that change size while being read.
     ///
     /// [`game_info`]: crate::game_info
     /// [`game_info_with_platform`]: crate::game_info_with_platform

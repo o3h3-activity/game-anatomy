@@ -20,8 +20,9 @@
 //! `game_info` returns `platform`, `serial`, `identity_md5`, and
 //! `retroachievements_platform_id`. It includes `file_crc32` only for platforms
 //! whose hash metadata provides one, and `file_md5` (the lowercase MD5 of every
-//! file byte, header included) only for a directly named, regular, iNES / NES 2.0
-//! headered NES ROM file larger than its 16-byte header and at most 16 MiB.
+//! file byte, header included) only for a directly named, regular cartridge ROM
+//! file of at most 16 MiB: any SNES ROM, or an iNES / NES 2.0 headered NES ROM
+//! larger than its 16-byte header.
 //! Absent keys are omitted, never `None`.
 //!
 //! # Platform selection
@@ -57,7 +58,7 @@ pub use platform::{GameInfo, Platform};
 /// from `DISC_ID` in PARAM.SFO. Missing serial metadata leaves [`GameInfo::serial`]
 /// as `None` without preventing identity hashing. Cartridge CRC32 metadata covers
 /// every byte of the resolved ROM file and is present only where supported.
-/// [`GameInfo::file_md5`] is present only for eligible standalone headered NES ROMs.
+/// [`GameInfo::file_md5`] is present only for eligible standalone SNES and headered NES ROMs.
 ///
 /// # Errors
 ///

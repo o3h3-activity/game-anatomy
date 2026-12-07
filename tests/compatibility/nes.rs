@@ -316,7 +316,7 @@ fn nes_file_md5_requires_a_complete_ines_header() {
 }
 
 #[test]
-fn nes_file_md5_is_omitted_for_playlist_entries_and_other_platforms() {
+fn nes_file_md5_is_omitted_for_playlist_entries_and_generic_images() {
     let mut bytes = header(b"NES\x1a").to_vec();
     bytes.extend(payload());
     let image = write_bytes("nes", &bytes);
@@ -328,13 +328,14 @@ fn nes_file_md5_is_omitted_for_playlist_entries_and_other_platforms() {
     assert_eq!(listed.file_md5, None);
     assert_eq!(nes_info(playlist.path()).file_md5, None);
 
+    // Selected as SNES, the same standalone file reports its whole-file MD5 too.
     let snes = game_info_with_platform(image.path(), Platform::SuperNintendo).unwrap();
-    assert_eq!(snes.file_md5, None);
+    assert_eq!(snes.file_md5, Some(file_md5(image.path())));
 
     let hinted_snes = write_bytes("sfc", &bytes);
     let info = game_info(hinted_snes.path()).unwrap();
     assert_eq!(info.platform, Some(Platform::SuperNintendo));
-    assert_eq!(info.file_md5, None);
+    assert_eq!(info.file_md5, Some(file_md5(hinted_snes.path())));
 
     let generic = write_bytes("img", &bytes);
     let info = game_info(generic.path()).unwrap();

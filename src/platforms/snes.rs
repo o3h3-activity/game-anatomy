@@ -1,7 +1,7 @@
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 
-use crate::stream::{MAX_INPUT_BYTES, hash_cartridge_file};
+use crate::stream::{MAX_FILE_MD5_BYTES, MAX_INPUT_BYTES, hash_cartridge_file};
 use crate::{ErrorKind, GameInfo, HashError, Platform};
 
 fn payload_range(file_size: u64) -> std::ops::Range<u64> {
@@ -51,10 +51,15 @@ fn has_snes_header(file: &mut File, start: u64, size: u64) -> Result<bool, HashE
     Ok(false)
 }
 
+/// Hashes a SNES input; `standalone` marks a directly named regular file.
+///
+/// With metadata, a standalone ROM within `MAX_FILE_MD5_BYTES` also reports the
+/// MD5 of every file byte, copier header included. Playlist entries never compute it.
 pub(crate) fn hash_snes(
     file: &mut File,
     file_size: u64,
-    include_crc32: bool,
+    include_metadata: bool,
+    standalone: bool,
 ) -> Result<GameInfo, HashError> {
     let range = payload_range(file_size);
     if range.is_empty() {
@@ -63,6 +68,7 @@ pub(crate) fn hash_snes(
             "SNES ROM has no cartridge payload",
         ));
     }
+    let include_file_md5 = include_metadata && standalone && file_size <= MAX_FILE_MD5_BYTES;
 
     hash_cartridge_file(
         file,
@@ -70,7 +76,7 @@ pub(crate) fn hash_snes(
         "SNES ROM",
         file_size,
         range,
-        include_crc32,
-        false,
+        include_metadata,
+        include_file_md5,
     )
 }
