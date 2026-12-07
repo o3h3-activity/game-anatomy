@@ -1,13 +1,11 @@
 use std::fs::File;
 use std::ops::RangeInclusive;
 
-use crate::stream::{MAX_INPUT_BYTES, hash_cartridge_file};
+use crate::stream::{MAX_FILE_MD5_BYTES, MAX_INPUT_BYTES, hash_cartridge_file};
 use crate::{GameInfo, HashError, Platform};
 
 /// Size of the iNES / NES 2.0 and FDS headers removed from the identity hash.
 const HEADER_BYTES: u64 = 16;
-/// Largest standalone ROM, header included, whose whole-file MD5 is reported.
-const MAX_FILE_MD5_BYTES: u64 = 16 * 1024 * 1024;
 /// File sizes eligible for whole-file MD5: a complete header plus payload, up to the cap.
 const FILE_MD5_SIZES: RangeInclusive<u64> = HEADER_BYTES + 1..=MAX_FILE_MD5_BYTES;
 
