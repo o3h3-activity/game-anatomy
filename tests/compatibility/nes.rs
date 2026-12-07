@@ -1,9 +1,13 @@
-use std::fs::OpenOptions;
+use std::fs::{self, File, OpenOptions};
+use std::io::Read;
 use std::path::Path;
 
 use super::check_reference;
-use crate::common::{file_crc32, write_bytes};
+use crate::common::{TempFixture, file_crc32, file_md5, write_bytes};
 use game_anatomy::{GameInfo, Platform, game_info, game_info_with_platform, generate_hash};
+
+const HEADER_BYTES: u64 = 16;
+const MAX_FILE_MD5_BYTES: u64 = 16 * 1024 * 1024;
 
 fn header(magic: &[u8; 4]) -> [u8; 16] {
     let mut bytes = [0; 16];
@@ -16,6 +20,15 @@ fn payload() -> Vec<u8> {
     (0..=255).cycle().take(24 * 1024).collect()
 }
 
+/// Whether a directly named fixture is an iNES-headered dump within the whole-file MD5 cap.
+fn file_md5_eligible(path: &Path) -> bool {
+    let size = fs::metadata(path).unwrap().len();
+    let mut magic = [0; 4];
+    let headered = File::open(path).unwrap().read_exact(&mut magic).is_ok() && magic == *b"NES\x1a";
+
+    headered && size > HEADER_BYTES && size <= MAX_FILE_MD5_BYTES
+}
+
 fn check_hash(path: &Path, expected: &str) {
     assert_eq!(
         game_info_with_platform(path, Platform::NintendoEntertainmentSystem).unwrap(),
@@ -24,10 +37,30 @@ fn check_hash(path: &Path, expected: &str) {
             serial: None,
             identity_md5: expected.into(),
             file_crc32: Some(file_crc32(path)),
+            file_md5: file_md5_eligible(path).then(|| file_md5(path)),
         }
     );
 
     check_reference(path, "7", expected);
+}
+
+/// A headered iNES ROM of exactly `size` bytes, zero-filled up to a trailing marker.
+fn sized_cartridge(size: u64) -> TempFixture {
+    let image = write_bytes("nes", &header(b"NES\x1a"));
+    OpenOptions::new()
+        .write(true)
+        .open(image.path())
+        .unwrap()
+        .set_len(size)
+        .unwrap();
+
+    image.overwrite(size - 4, b"tail");
+
+    image
+}
+
+fn nes_info(path: &Path) -> GameInfo {
+    game_info_with_platform(path, Platform::NintendoEntertainmentSystem).unwrap()
 }
 
 #[test]
@@ -188,4 +221,123 @@ fn nes_hints_do_not_override_pbp_magic() {
     assert_eq!(info.platform, Some(Platform::PlayStationPortable));
     assert_eq!(info.identity_md5, "67c125036bf47ede8ce642c05f304fb0");
     assert!(game_info_with_platform(image.path(), Platform::NintendoEntertainmentSystem).is_err());
+}
+
+#[test]
+fn nes_file_md5_covers_every_byte_of_a_standalone_headered_rom() {
+    let mut bytes = header(b"NES\x1a").to_vec();
+    bytes[4] = 8;
+    bytes[6] = 4;
+    bytes.extend_from_slice(&[0x73; 512]);
+    // Several read chunks, ending mid-chunk.
+    bytes.extend((0..=255).cycle().take(3 * 64 * 1024 + 7));
+    bytes.extend_from_slice(b"trailing bytes");
+    let image = write_bytes("nes", &bytes);
+    let whole = file_md5(image.path());
+
+    let info = game_info(image.path()).unwrap();
+
+    assert_eq!(info.platform, Some(Platform::NintendoEntertainmentSystem));
+    assert_eq!(info.file_md5.as_deref(), Some(whole.as_str()));
+    assert_eq!(nes_info(image.path()).file_md5, Some(whole.clone()));
+
+    // The identity MD5 still skips the 16-byte header, so the digests differ.
+    let identity = write_bytes("bin", &bytes[HEADER_BYTES as usize..]);
+    assert_eq!(info.identity_md5, file_md5(identity.path()));
+    assert_ne!(info.identity_md5, whole);
+    assert_eq!(generate_hash(image.path()).unwrap(), info.identity_md5);
+}
+
+#[test]
+fn nes_header_bytes_change_the_file_md5_but_not_the_identity() {
+    let mut original = header(b"NES\x1a").to_vec();
+    original[4] = 1;
+    original.extend(payload());
+    let mut edited = original.clone();
+    edited[7] = 8;
+    edited[15] = 0xff;
+    let original = write_bytes("nes", &original);
+    let edited = write_bytes("nes", &edited);
+
+    let original_info = game_info(original.path()).unwrap();
+    let edited_info = game_info(edited.path()).unwrap();
+
+    assert_eq!(original_info.identity_md5, edited_info.identity_md5);
+    assert_eq!(original_info.file_md5, Some(file_md5(original.path())));
+    assert_eq!(edited_info.file_md5, Some(file_md5(edited.path())));
+    assert_ne!(original_info.file_md5, edited_info.file_md5);
+}
+
+#[test]
+fn nes_file_md5_is_reported_up_to_sixteen_mebibytes_inclusive() {
+    let at_cap = sized_cartridge(MAX_FILE_MD5_BYTES);
+    let info = nes_info(at_cap.path());
+    assert_eq!(info.file_md5, Some(file_md5(at_cap.path())));
+
+    let over_cap = sized_cartridge(MAX_FILE_MD5_BYTES + 1);
+    let info = nes_info(over_cap.path());
+    assert_eq!(info.file_md5, None);
+    // Identity hashing and the existing whole-file CRC32 are unaffected by the cap.
+    assert_eq!(info.file_crc32, Some(file_crc32(over_cap.path())));
+    assert_eq!(game_info(over_cap.path()).unwrap().file_md5, None);
+}
+
+#[test]
+fn nes_file_md5_requires_a_complete_ines_header() {
+    let mut invalid = header(b"NES\x1b");
+    invalid[4] = 1;
+
+    for (extension, prefix) in [
+        ("nes", &b""[..]),
+        ("nes", &header(b"FDS\x1a")[..]),
+        ("fds", &header(b"FDS\x1a")[..]),
+        ("nes", &invalid[..]),
+        ("nes", &header(b"nes\x1a")[..]),
+        ("nes", &header(b"\x1aSEN")[..]),
+    ] {
+        let mut bytes = prefix.to_vec();
+        bytes.extend(payload());
+        let image = write_bytes(extension, &bytes);
+
+        assert_eq!(nes_info(image.path()).file_md5, None, "{prefix:?}");
+        assert_eq!(
+            game_info(image.path()).unwrap().file_md5,
+            None,
+            "{prefix:?}"
+        );
+    }
+
+    // A header with no payload, or a truncated header, is not a headered ROM.
+    for bytes in [&header(b"NES\x1a")[..], &b"NES\x1a"[..], &b""[..]] {
+        let image = write_bytes("nes", bytes);
+
+        assert_eq!(nes_info(image.path()).file_md5, None, "{bytes:?}");
+    }
+}
+
+#[test]
+fn nes_file_md5_is_omitted_for_playlist_entries_and_other_platforms() {
+    let mut bytes = header(b"NES\x1a").to_vec();
+    bytes.extend(payload());
+    let image = write_bytes("nes", &bytes);
+    assert!(game_info(image.path()).unwrap().file_md5.is_some());
+
+    let playlist = write_bytes("m3u", format!("{}\n", image.path().display()).as_bytes());
+    let listed = game_info(playlist.path()).unwrap();
+    assert_eq!(listed.platform, Some(Platform::NintendoEntertainmentSystem));
+    assert_eq!(listed.file_md5, None);
+    assert_eq!(nes_info(playlist.path()).file_md5, None);
+
+    let snes = game_info_with_platform(image.path(), Platform::SuperNintendo).unwrap();
+    assert_eq!(snes.file_md5, None);
+
+    let hinted_snes = write_bytes("sfc", &bytes);
+    let info = game_info(hinted_snes.path()).unwrap();
+    assert_eq!(info.platform, Some(Platform::SuperNintendo));
+    assert_eq!(info.file_md5, None);
+
+    let generic = write_bytes("img", &bytes);
+    let info = game_info(generic.path()).unwrap();
+    assert_eq!(info.platform, None);
+    assert_eq!(info.file_md5, None);
 }

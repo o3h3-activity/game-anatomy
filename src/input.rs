@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 use std::collections::HashSet;
-use std::fs::File;
+use std::fs::{File, Metadata};
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 
@@ -9,7 +9,8 @@ use std::os::unix::ffi::OsStrExt;
 
 use crate::{ErrorKind, HashError};
 
-pub(crate) fn open(path: &Path) -> Result<(File, u64), HashError> {
+/// Opens `path` and returns its handle with the metadata of the opened file.
+pub(crate) fn open(path: &Path) -> Result<(File, Metadata), HashError> {
     let file = File::open(path)
         .map_err(|error| HashError::io(format!("cannot open input {}", path.display()), error))?;
     let metadata = file
@@ -23,7 +24,7 @@ pub(crate) fn open(path: &Path) -> Result<(File, u64), HashError> {
         ));
     }
 
-    Ok((file, metadata.len()))
+    Ok((file, metadata))
 }
 
 pub(crate) fn resolve_playlists(input: &Path) -> Result<Cow<'_, Path>, HashError> {

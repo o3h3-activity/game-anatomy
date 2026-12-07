@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::path::Path;
 
 use disc_image::DiscImage;
@@ -23,8 +24,12 @@ fn inspect(
     platform: Option<Platform>,
 ) -> Result<GameInfo, HashError> {
     let input = resolve_playlists(input)?;
+    // A standalone input is a regular file named directly, not a playlist entry.
+    let named_directly = matches!(input, Cow::Borrowed(_));
     let input = input.as_ref();
-    let (mut file, size) = open(input)?;
+    let (mut file, metadata) = open(input)?;
+    let size = metadata.len();
+    let standalone = named_directly && metadata.is_file();
 
     match select_file(input, platform, &mut file, size)? {
         FileSelection::GenericPrefix => {
@@ -33,12 +38,13 @@ fn inspect(
                 serial: None,
                 identity_md5: stream::hash_file_prefix(&mut file, size)?,
                 file_crc32: None,
+                file_md5: None,
             });
         }
         FileSelection::PspPbp => return psp::hash_pbp(&mut file, size, include_metadata),
         FileSelection::NintendoDs => return nds::hash_nds(&mut file, size, include_metadata),
-        FileSelection::Nes { has_header } => {
-            return nes::hash_nes(&mut file, size, has_header, include_metadata);
+        FileSelection::Nes { header } => {
+            return nes::hash_nes(&mut file, size, header, include_metadata, standalone);
         }
         FileSelection::Snes => return snes::hash_snes(&mut file, size, include_metadata),
         FileSelection::Optical => {}

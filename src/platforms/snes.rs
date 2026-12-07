@@ -71,5 +71,6 @@ pub(crate) fn hash_snes(
         file_size,
         range,
         include_crc32,
+        false,
     )
 }

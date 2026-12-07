@@ -19,7 +19,10 @@
 //!
 //! `game_info` returns `platform`, `serial`, `identity_md5`, and
 //! `retroachievements_platform_id`. It includes `file_crc32` only for platforms
-//! whose hash metadata provides one.
+//! whose hash metadata provides one, and `file_md5` (the lowercase MD5 of every
+//! file byte, header included) only for a directly named, regular, iNES / NES 2.0
+//! headered NES ROM file larger than its 16-byte header and at most 16 MiB.
+//! Absent keys are omitted, never `None`.
 //!
 //! # Platform selection
 //!
@@ -48,12 +51,13 @@ use std::path::Path;
 pub use error::{ErrorKind, HashError};
 pub use platform::{GameInfo, Platform};
 
-/// Hash game content and return its platform, optional serial, and cartridge CRC32.
+/// Hash game content and return its platform, optional serial, and cartridge checksums.
 ///
 /// PlayStation serials come from the resolved boot executable; PSP serials come
 /// from `DISC_ID` in PARAM.SFO. Missing serial metadata leaves [`GameInfo::serial`]
 /// as `None` without preventing identity hashing. Cartridge CRC32 metadata covers
 /// every byte of the resolved ROM file and is present only where supported.
+/// [`GameInfo::file_md5`] is present only for eligible standalone headered NES ROMs.
 ///
 /// # Errors
 ///
@@ -102,7 +106,7 @@ pub fn game_info_with_platform(input: &Path, platform: Platform) -> Result<GameI
 /// Compute a RetroAchievements-compatible MD5 using an explicitly selected platform.
 ///
 /// Uses the same selection policy and errors as [`game_info_with_platform`], without
-/// extracting optional serial metadata or computing optional whole-file CRC32 values.
+/// extracting optional serial metadata or computing optional whole-file CRC32 or MD5 values.
 pub fn generate_hash_with_platform(input: &Path, platform: Platform) -> Result<String, HashError> {
     hash::generate_hash(input, Some(platform))
 }

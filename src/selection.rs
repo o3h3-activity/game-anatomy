@@ -3,6 +3,7 @@ use std::path::Path;
 
 use crate::input::probe_magic;
 use crate::media::TargetedIso;
+use crate::platforms::nes::NesHeader;
 use crate::platforms::{ps1, ps2, psp, snes};
 use crate::{ErrorKind, HashError, Platform};
 
@@ -10,7 +11,7 @@ pub(crate) enum FileSelection {
     GenericPrefix,
     PspPbp,
     NintendoDs,
-    Nes { has_header: bool },
+    Nes { header: Option<NesHeader> },
     Snes,
     Optical,
 }
@@ -57,13 +58,13 @@ pub(crate) fn select_file(
     }
 
     let snes_hint = has_hint(path, Platform::SuperNintendo);
-    let has_header = magic == *b"NES\x1a" || magic == *b"FDS\x1a";
+    let header = NesHeader::from_magic(magic);
     if platform == Some(Platform::NintendoEntertainmentSystem)
         || (platform.is_none()
-            && ((has_header && !snes_hint)
+            && ((header.is_some() && !snes_hint)
                 || has_hint(path, Platform::NintendoEntertainmentSystem)))
     {
-        return Ok(FileSelection::Nes { has_header });
+        return Ok(FileSelection::Nes { header });
     }
 
     if platform == Some(Platform::SuperNintendo)

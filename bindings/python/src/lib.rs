@@ -49,8 +49,10 @@ fn generate_hash(py: Python<'_>, path: PathBuf, platform: Option<&str>) -> PyRes
 ///
 /// The returned dictionary always contains `platform`, `serial`, `identity_md5`,
 /// and `retroachievements_platform_id`. It contains `file_crc32` only when the
-/// selected platform provides it. Path and platform selection semantics match
-/// `generate_hash`.
+/// selected platform provides it, and `file_md5` (lowercase MD5 of every file
+/// byte) only for a directly named, regular, headered NES ROM of at most 16 MiB.
+/// Absent keys are omitted, never `None`. Path and platform selection semantics
+/// match `generate_hash`.
 #[pyfunction]
 #[pyo3(signature = (path, *, platform=None))]
 fn game_info(py: Python<'_>, path: PathBuf, platform: Option<&str>) -> PyResult<Py<PyDict>> {
@@ -70,6 +72,9 @@ fn game_info(py: Python<'_>, path: PathBuf, platform: Option<&str>) -> PyResult<
     result.set_item("identity_md5", info.identity_md5)?;
     if let Some(file_crc32) = info.file_crc32 {
         result.set_item("file_crc32", file_crc32)?;
+    }
+    if let Some(file_md5) = info.file_md5 {
+        result.set_item("file_md5", file_md5)?;
     }
     result.set_item(
         "retroachievements_platform_id",

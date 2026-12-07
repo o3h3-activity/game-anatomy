@@ -114,6 +114,7 @@ fn snes_known_hashes_cover_mapping_modes_and_copier_headers() {
                     serial: None,
                     identity_md5: expected.into(),
                     file_crc32: Some(file_crc32(image)),
+                    file_md5: None,
                 },
                 "{name}: {}",
                 image.display()
@@ -190,6 +191,7 @@ fn snes_extension_hints_follow_the_resolved_playlist_entry() {
             serial: None,
             identity_md5: expected.into(),
             file_crc32: Some(file_crc32(image.path())),
+            file_md5: None,
         }
     );
 }

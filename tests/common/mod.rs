@@ -4,6 +4,8 @@ use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use md5::{Digest, Md5};
+
 const SECTOR: u64 = 2048;
 static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
 
@@ -89,6 +91,11 @@ pub(crate) fn write_bytes(extension: &str, data: &[u8]) -> TempFixture {
 /// Lowercase IEEE CRC32 of a fixture's on-disk bytes, as `GameInfo::file_crc32` reports it.
 pub(crate) fn file_crc32(path: &Path) -> String {
     format!("{:08x}", crc32fast::hash(&fs::read(path).unwrap()))
+}
+
+/// Lowercase MD5 of every on-disk byte of a fixture, computed independently of the reader.
+pub(crate) fn file_md5(path: &Path) -> String {
+    hex::encode(Md5::digest(fs::read(path).unwrap()))
 }
 
 pub(crate) fn write_iso(files: Vec<IsoFile>) -> TempFixture {

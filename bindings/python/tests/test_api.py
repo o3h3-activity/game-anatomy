@@ -32,9 +32,17 @@ class ApiTests(unittest.TestCase):
                 "serial": None,
                 "identity_md5": hashlib.md5(self.payload).hexdigest(),
                 "file_crc32": f"{zlib.crc32(self.image):08x}",
+                "file_md5": hashlib.md5(self.image).hexdigest(),
                 "retroachievements_platform_id": 7,
             },
         )
+
+    def test_game_info_omits_file_md5_for_headerless_roms(self):
+        headerless = self.path.with_name("headerless.nes")
+        headerless.write_bytes(self.payload)
+        info = game_anatomy.game_info(headerless)
+        self.assertEqual(info["identity_md5"], hashlib.md5(self.payload).hexdigest())
+        self.assertNotIn("file_md5", info)
 
     def test_explicit_selection_overrides_img_fallback(self):
         image = self.path.with_suffix(".img")

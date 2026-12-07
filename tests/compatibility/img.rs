@@ -25,6 +25,7 @@ fn img_fallback_keeps_header_bytes_without_inferring_a_console() {
                 serial: None,
                 identity_md5: expected.into(),
                 file_crc32: None,
+                file_md5: None,
             }
         );
     }
@@ -77,6 +78,7 @@ fn img_fallback_does_not_override_explicit_ds_selection() {
             serial: None,
             identity_md5: ds.into(),
             file_crc32: Some(file_crc32(image.path())),
+            file_md5: None,
         }
     );
 }

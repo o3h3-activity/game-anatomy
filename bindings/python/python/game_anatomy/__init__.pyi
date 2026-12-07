@@ -7,6 +7,7 @@ class _GameInfo(TypedDict):
     identity_md5: str
     retroachievements_platform_id: int
     file_crc32: NotRequired[str]
+    file_md5: NotRequired[str]
 
 SUPPORTED_PLATFORMS: Final[tuple[str, ...]]
 

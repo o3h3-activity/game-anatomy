@@ -53,6 +53,7 @@ fn nds_hashes_header_arm_sections_and_banner_in_reference_order() {
             serial: None,
             identity_md5: expected.into(),
             file_crc32: Some(file_crc32(image.path())),
+            file_md5: None,
         }
     );
 

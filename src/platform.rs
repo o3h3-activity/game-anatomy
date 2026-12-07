@@ -56,6 +56,7 @@ impl Platform {
             serial,
             identity_md5,
             file_crc32: None,
+            file_md5: None,
         }
     }
 }
@@ -102,6 +103,16 @@ pub struct GameInfo {
     /// excluding zero-padding added only to the identity hash. Present for
     /// SNES, NES, and DS; `None` for optical media and IMG.
     pub file_crc32: Option<String>,
+    /// Lowercase, 32-character MD5 of every byte of the exact standalone file,
+    /// offset zero through EOF, header included. Present only from [`game_info`]
+    /// and [`game_info_with_platform`] for a directly named regular file with an
+    /// iNES / NES 2.0 header, larger than that 16-byte header and at most 16 MiB.
+    /// `None` for every other input, including headerless NES ROMs, FDS images,
+    /// playlist entries, and files that change size while being read.
+    ///
+    /// [`game_info`]: crate::game_info
+    /// [`game_info_with_platform`]: crate::game_info_with_platform
+    pub file_md5: Option<String>,
 }
 
 impl GameInfo {
@@ -150,6 +161,7 @@ mod tests {
             serial: None,
             identity_md5: String::new(),
             file_crc32: None,
+            file_md5: None,
         };
 
         assert_eq!(info.platform_slug(), "unknown");
