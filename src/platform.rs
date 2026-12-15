@@ -47,6 +47,9 @@ platform_catalog! {
     SuperNintendo => ("snes", "Super Nintendo / Super Famicom", 3, ["bs", "fig", "sfc", "smc", "swc"]),
     NintendoEntertainmentSystem => ("nes", "Nintendo Entertainment System / Famicom", 7, ["nes", "fds"]),
     NintendoDs => ("nds", "Nintendo DS", 18, ["nds"]),
+    GameBoyAdvance => ("gba", "Game Boy Advance", 5, ["gba"]),
+    GameBoyColor => ("gbc", "Game Boy Color", 6, ["gbc"]),
+    GameBoy => ("gb", "Game Boy", 4, ["gb"]),
 }
 
 impl Platform {
@@ -81,6 +84,7 @@ impl FromStr for Platform {
                     .map(|platform| platform.slug())
                     .collect::<Vec<_>>()
                     .join(", ");
+
                 HashError::new(
                     ErrorKind::InvalidPlatform,
                     format!("unsupported platform {value:?}; supported platforms: {supported}"),
@@ -94,15 +98,19 @@ impl FromStr for Platform {
 pub struct GameInfo {
     /// The detected or explicitly selected platform; `None` for IMG fallback.
     pub platform: Option<Platform>,
+
     /// Raw boot filename (PlayStation, PlayStation 2) or PSP `DISC_ID` text,
-    /// without normalization. Always `None` for SNES, NES, DS, and IMG.
+    /// without normalization. `None` for cartridge platforms and IMG.
     pub serial: Option<String>,
+
     /// Lowercase, 32-character MD5 of the selected identity content.
     pub identity_md5: String,
+
     /// Lowercase, 8-character IEEE CRC32 of the complete resolved ROM file,
     /// excluding zero-padding added only to the identity hash. Present for
-    /// SNES, NES, and DS; `None` for optical media and IMG.
+    /// cartridge platforms; `None` for optical media and IMG.
     pub file_crc32: Option<String>,
+
     /// Lowercase, 32-character MD5 of every byte of the exact standalone file,
     /// offset zero through EOF, header included. Present only from [`game_info`]
     /// and [`game_info_with_platform`] for a directly named regular file with an
@@ -143,6 +151,9 @@ mod tests {
             (Platform::SuperNintendo, "snes", 3),
             (Platform::NintendoEntertainmentSystem, "nes", 7),
             (Platform::NintendoDs, "nds", 18),
+            (Platform::GameBoyAdvance, "gba", 5),
+            (Platform::GameBoyColor, "gbc", 6),
+            (Platform::GameBoy, "gb", 4),
         ];
 
         assert_eq!(Platform::ALL.len(), expected.len());
@@ -174,11 +185,15 @@ mod tests {
             let error = selector.parse::<Platform>().unwrap_err();
 
             assert_eq!(error.kind(), ErrorKind::InvalidPlatform);
+
+            let message = error.to_string();
+            let (_, choices) = message.split_once("supported platforms: ").unwrap();
+
             assert!(
-                error
-                    .to_string()
-                    .ends_with("supported platforms: ps1, ps2, psp, snes, nes, nds"),
-                "{error}"
+                choices
+                    .split(", ")
+                    .eq(Platform::ALL.iter().map(|platform| platform.slug())),
+                "{message}"
             );
         }
     }

@@ -10,14 +10,17 @@ use crate::{ErrorKind, HashError, Platform};
 pub(crate) enum FileSelection {
     GenericPrefix,
     PspPbp,
+    RawCartridge(Platform),
     NintendoDs,
     Nes { header: Option<NesHeader> },
     Snes,
     Optical,
 }
 
-fn has_hint(path: &Path, platform: Platform) -> bool {
-    path.extension().is_some_and(|extension| {
+fn hinted_platform(path: &Path) -> Option<Platform> {
+    let extension = path.extension()?;
+
+    Platform::ALL.iter().copied().find(|platform| {
         platform
             .extensions()
             .iter()
@@ -25,7 +28,8 @@ fn has_hint(path: &Path, platform: Platform) -> bool {
     })
 }
 
-/// Preserve upstream precedence; catalog order never determines detection.
+/// Raw cartridges use the named bytes, regardless of file magic. For other
+/// platforms PBP validation precedes the remaining cartridge and optical rules.
 pub(crate) fn select_file(
     path: &Path,
     platform: Option<Platform>,
@@ -40,7 +44,21 @@ pub(crate) fn select_file(
         return Ok(FileSelection::GenericPrefix);
     }
 
+    let selected = platform.or_else(|| hinted_platform(path));
+    let selection = match selected {
+        Some(raw @ (Platform::GameBoyAdvance | Platform::GameBoyColor | Platform::GameBoy)) => {
+            return Ok(FileSelection::RawCartridge(raw));
+        }
+        Some(Platform::NintendoDs) => Some(FileSelection::NintendoDs),
+        Some(Platform::SuperNintendo) => Some(FileSelection::Snes),
+        Some(Platform::PlayStation | Platform::PlayStation2 | Platform::PlayStationPortable) => {
+            Some(FileSelection::Optical)
+        }
+        Some(Platform::NintendoEntertainmentSystem) | None => None,
+    };
+
     let magic = probe_magic(file, path)?;
+
     if magic == *b"\0PBP" {
         if platform.is_some_and(|platform| platform != Platform::PlayStationPortable) {
             return Err(HashError::new(
@@ -48,28 +66,21 @@ pub(crate) fn select_file(
                 "PBP media requires platform psp",
             ));
         }
+
         return Ok(FileSelection::PspPbp);
     }
 
-    if platform == Some(Platform::NintendoDs)
-        || (platform.is_none() && has_hint(path, Platform::NintendoDs))
-    {
-        return Ok(FileSelection::NintendoDs);
+    if let Some(selection) = selection {
+        return Ok(selection);
     }
 
-    let snes_hint = has_hint(path, Platform::SuperNintendo);
     let header = NesHeader::from_magic(magic);
-    if platform == Some(Platform::NintendoEntertainmentSystem)
-        || (platform.is_none()
-            && ((header.is_some() && !snes_hint)
-                || has_hint(path, Platform::NintendoEntertainmentSystem)))
-    {
+
+    if header.is_some() || selected == Some(Platform::NintendoEntertainmentSystem) {
         return Ok(FileSelection::Nes { header });
     }
 
-    if platform == Some(Platform::SuperNintendo)
-        || (platform.is_none() && (snes_hint || snes::probe(file, size)?))
-    {
+    if snes::probe(file, size)? {
         return Ok(FileSelection::Snes);
     }
 
@@ -81,6 +92,7 @@ pub(crate) fn select_file(
 /// evidence. Probe errors surface only when no platform is evidenced.
 pub(crate) fn detect_platform(iso: &mut TargetedIso<'_>) -> Result<Platform, HashError> {
     let psp = psp::validate_psp(iso);
+
     if matches!(psp, Ok(true)) {
         return Ok(Platform::PlayStationPortable);
     }

@@ -23,10 +23,17 @@ fn inspect(
     include_metadata: bool,
     platform: Option<Platform>,
 ) -> Result<GameInfo, HashError> {
-    let input = resolve_playlists(input)?;
+    let input = match platform {
+        Some(Platform::GameBoyAdvance | Platform::GameBoyColor | Platform::GameBoy) => {
+            Cow::Borrowed(input)
+        }
+        _ => resolve_playlists(input)?,
+    };
+
     // A standalone input is a regular file named directly, not a playlist entry.
     let named_directly = matches!(input, Cow::Borrowed(_));
     let input = input.as_ref();
+
     let (mut file, metadata) = open(input)?;
     let size = metadata.len();
     let standalone = named_directly && metadata.is_file();
@@ -42,6 +49,17 @@ fn inspect(
             });
         }
         FileSelection::PspPbp => return psp::hash_pbp(&mut file, size, include_metadata),
+        FileSelection::RawCartridge(platform) => {
+            return stream::hash_cartridge_file(
+                &mut file,
+                platform,
+                platform.display_name(),
+                size,
+                0..size.min(stream::MAX_INPUT_BYTES),
+                include_metadata,
+                false,
+            );
+        }
         FileSelection::NintendoDs => return nds::hash_nds(&mut file, size, include_metadata),
         FileSelection::Nes { header } => {
             return nes::hash_nes(&mut file, size, header, include_metadata, standalone);
@@ -52,6 +70,7 @@ fn inspect(
 
     // Disc containers own their selected track and may resolve another file via CUE.
     drop(file);
+
     let mut disc = DiscSectors(DiscImage::open(input)?);
     let root = read_root(&mut disc)?.ok_or_else(|| {
         HashError::new(
@@ -59,6 +78,7 @@ fn inspect(
             "optical input has no ISO 9660 filesystem",
         )
     })?;
+
     let mut iso = TargetedIso::new(&mut disc, root);
     let platform = match platform {
         Some(platform) => platform,
@@ -69,9 +89,12 @@ fn inspect(
         Platform::PlayStation => ps1::hash_ps1(&mut iso, include_metadata)?,
         Platform::PlayStation2 => ps2::hash_ps2(&mut iso, include_metadata)?,
         Platform::PlayStationPortable => psp::hash_iso(&mut iso, include_metadata)?,
-        Platform::SuperNintendo | Platform::NintendoEntertainmentSystem | Platform::NintendoDs => {
-            unreachable!("cartridge selection precedes optical media parsing")
-        }
+        Platform::SuperNintendo
+        | Platform::NintendoEntertainmentSystem
+        | Platform::NintendoDs
+        | Platform::GameBoyAdvance
+        | Platform::GameBoyColor
+        | Platform::GameBoy => unreachable!("cartridge selection precedes optical media parsing"),
     };
 
     Ok(platform.info(identity_md5, serial))

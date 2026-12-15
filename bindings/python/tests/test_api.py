@@ -69,10 +69,24 @@ class ApiTests(unittest.TestCase):
             },
         )
 
+    def test_game_boy_selectors_hash_header_bytes_even_with_a_nes_extension(self):
+        for selector, console_id in (("gba", 5), ("gbc", 6), ("gb", 4)):
+            with self.subTest(platform=selector):
+                self.assertEqual(
+                    game_anatomy.game_info(self.path, platform=selector),
+                    {
+                        "platform": selector,
+                        "serial": None,
+                        "identity_md5": hashlib.md5(self.image).hexdigest(),
+                        "file_crc32": f"{zlib.crc32(self.image):08x}",
+                        "retroachievements_platform_id": console_id,
+                    },
+                )
+
     def test_supported_platforms_are_the_accepted_selectors(self):
         self.assertEqual(
             game_anatomy.SUPPORTED_PLATFORMS,
-            ("ps1", "ps2", "psp", "snes", "nes", "nds"),
+            ("ps1", "ps2", "psp", "snes", "nes", "nds", "gba", "gbc", "gb"),
         )
 
     def test_errors_are_mapped_for_python_callers(self):

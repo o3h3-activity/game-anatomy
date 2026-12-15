@@ -1,7 +1,8 @@
 //! Offline RetroAchievements-compatible game hashes with automatic or explicit platform selection.
 //!
 //! Supports PlayStation, PlayStation 2, PlayStation Portable, Super Nintendo / Super
-//! Famicom, NES / Famicom, and Nintendo DS. The returned MD5 identifies
+//! Famicom, NES / Famicom, Nintendo DS, Game Boy Advance, Game Boy Color, and Game Boy.
+//! The returned MD5 identifies
 //! platform-selected content, not necessarily the whole input file.
 //!
 //! The command-line interface accepts one path and an optional `--platform` selector.
@@ -31,10 +32,14 @@
 //! Explicit platform selection bypasses this IMG fallback.
 //!
 //! [`generate_hash`] and [`game_info`] use media contents or console-specific
-//! filename hints. Nintendo DS `.nds`, NES `.nes`/`.fds`, and SNES
-//! `.bs`/`.fig`/`.sfc`/`.smc`/`.swc` hints select their respective hashers. Optical
-//! formats deliberately claim no ambiguous filename extensions. Explicit selection
-//! overrides hints without auto-detection or fallback.
+//! filename hints. Game Boy Advance `.gba`, Game Boy Color `.gbc`, and Game Boy `.gb`
+//! select distinct platforms but all hash the unmodified first 64 MiB (or the whole
+//! file if smaller), even if the bytes start with PSP's PBP signature. With an
+//! explicit Game Boy family selector, an `.m3u` file is hashed as-is; automatic
+//! selection follows its first entry instead. Nintendo DS `.nds`, NES `.nes`/`.fds`, and SNES
+//! `.bs`/`.fig`/`.sfc`/`.smc`/`.swc` select their respective hashers. Optical formats
+//! deliberately claim no ambiguous filename extensions. Explicit selection overrides
+//! hints without auto-detection or fallback.
 
 mod error;
 mod hash;
