@@ -51,6 +51,7 @@ platform_catalog! {
     GameBoyColor => ("gbc", "Game Boy Color", 6, ["gbc"]),
     GameBoy => ("gb", "Game Boy", 4, ["gb"]),
     MegaDrive => ("megadrive", "Mega Drive / Genesis", 1, ["md", "gen", "smd"]),
+    Arcade => ("arcade", "Arcade", 27, ["zip", "7z", "neo"]),
 }
 
 impl Platform {
@@ -101,7 +102,7 @@ pub struct GameInfo {
     pub platform: Option<Platform>,
 
     /// Raw boot filename (PlayStation, PlayStation 2) or PSP `DISC_ID` text,
-    /// without normalization. `None` for cartridge platforms and IMG.
+    /// without normalization. `None` for cartridge platforms, Arcade, and IMG.
     pub serial: Option<String>,
 
     /// Lowercase, 32-character MD5 of the selected identity content.
@@ -109,7 +110,7 @@ pub struct GameInfo {
 
     /// Lowercase, 8-character IEEE CRC32 of the complete resolved ROM file,
     /// excluding zero-padding added only to the identity hash. Present for
-    /// cartridge platforms; `None` for optical media and IMG.
+    /// cartridge platforms; `None` for Arcade, optical media, and IMG.
     pub file_crc32: Option<String>,
 
     /// Lowercase, 32-character MD5 of every byte of the exact standalone file,
@@ -156,6 +157,7 @@ mod tests {
             (Platform::GameBoyColor, "gbc", 6),
             (Platform::GameBoy, "gb", 4),
             (Platform::MegaDrive, "megadrive", 1),
+            (Platform::Arcade, "arcade", 27),
         ];
 
         assert_eq!(Platform::ALL.len(), expected.len());

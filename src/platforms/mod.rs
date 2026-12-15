@@ -1,3 +1,4 @@
+pub(crate) mod arcade;
 pub(crate) mod mega_drive;
 pub(crate) mod nds;
 pub(crate) mod nes;

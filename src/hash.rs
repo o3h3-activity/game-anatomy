@@ -6,8 +6,8 @@ use iso9660::read_root;
 
 use crate::input::{open, resolve_playlists};
 use crate::media::{DiscSectors, TargetedIso};
-use crate::platforms::{nds, nes, ps1, ps2, psp, snes};
-use crate::selection::{FileSelection, detect_platform, select_file};
+use crate::platforms::{arcade, nds, nes, ps1, ps2, psp, snes};
+use crate::selection::{FileSelection, detect_platform, hinted_platform, select_file};
 use crate::{ErrorKind, GameInfo, HashError, Platform, stream};
 
 pub(crate) fn generate_hash(input: &Path, platform: Option<Platform>) -> Result<String, HashError> {
@@ -24,9 +24,12 @@ fn inspect(
     platform: Option<Platform>,
 ) -> Result<GameInfo, HashError> {
     let input = match platform {
-        Some(Platform::GameBoyAdvance | Platform::GameBoyColor | Platform::GameBoy) => {
-            Cow::Borrowed(input)
-        }
+        Some(
+            Platform::GameBoyAdvance
+            | Platform::GameBoyColor
+            | Platform::GameBoy
+            | Platform::Arcade
+        ) => Cow::Borrowed(input),
         _ => resolve_playlists(input)?,
     };
 
@@ -34,11 +37,17 @@ fn inspect(
     let named_directly = matches!(input, Cow::Borrowed(_));
     let input = input.as_ref();
 
+    let selected = platform.or_else(|| hinted_platform(input));
+
+    if selected == Some(Platform::Arcade) {
+        return arcade::hash_arcade(input);
+    }
+
     let (mut file, metadata) = open(input)?;
     let size = metadata.len();
     let standalone = named_directly && metadata.is_file();
 
-    match select_file(input, platform, &mut file, size)? {
+    match select_file(input, selected, platform.is_some(), &mut file, size)? {
         FileSelection::GenericPrefix => {
             return Ok(GameInfo {
                 platform: None,
@@ -96,7 +105,8 @@ fn inspect(
         | Platform::GameBoyAdvance
         | Platform::GameBoyColor
         | Platform::GameBoy
-        | Platform::MegaDrive => unreachable!("non-optical selections are handled above"),
+        | Platform::MegaDrive
+        | Platform::Arcade => unreachable!("non-optical selections are handled above"),
     };
 
     Ok(platform.info(identity_md5, serial))

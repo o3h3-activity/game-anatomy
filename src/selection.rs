@@ -17,26 +17,30 @@ pub(crate) enum FileSelection {
     Optical,
 }
 
-fn hinted_platform(path: &Path) -> Option<Platform> {
-    let extension = path.extension()?;
+pub(crate) fn hinted_platform(path: &Path) -> Option<Platform> {
+    // Match the literal suffix as rcheevos does. Even `.zip` is an Arcade
+    // input (with an empty set name); Path::extension treats it as extensionless.
+    let bytes = path.as_os_str().as_encoded_bytes();
+    let extension = &bytes[bytes.iter().rposition(|&byte| byte == b'.')? + 1..];
 
     Platform::ALL.iter().copied().find(|platform| {
         platform
             .extensions()
             .iter()
-            .any(|hint| extension.eq_ignore_ascii_case(hint))
+            .any(|hint| extension.eq_ignore_ascii_case(hint.as_bytes()))
     })
 }
 
-/// Raw cartridges use the named bytes, regardless of file magic. For other
-/// platforms PBP validation precedes the remaining cartridge and optical rules.
+/// Raw cartridges use the named bytes regardless of magic. Other file hashers
+/// retain the existing PBP precedence.
 pub(crate) fn select_file(
     path: &Path,
-    platform: Option<Platform>,
+    selected: Option<Platform>,
+    explicit: bool,
     file: &mut File,
     size: u64,
 ) -> Result<FileSelection, HashError> {
-    if platform.is_none()
+    if selected.is_none()
         && path
             .extension()
             .is_some_and(|extension| extension.eq_ignore_ascii_case("img"))
@@ -44,7 +48,6 @@ pub(crate) fn select_file(
         return Ok(FileSelection::GenericPrefix);
     }
 
-    let selected = platform.or_else(|| hinted_platform(path));
     let selection = match selected {
         Some(
             raw @ (Platform::GameBoyAdvance
@@ -52,6 +55,7 @@ pub(crate) fn select_file(
             | Platform::GameBoy
             | Platform::MegaDrive),
         ) => return Ok(FileSelection::RawCartridge(raw)),
+        Some(Platform::Arcade) => unreachable!("Arcade selects by path before opening the file"),
         Some(Platform::NintendoDs) => Some(FileSelection::NintendoDs),
         Some(Platform::SuperNintendo) => Some(FileSelection::Snes),
         Some(Platform::PlayStation | Platform::PlayStation2 | Platform::PlayStationPortable) => {
@@ -63,7 +67,7 @@ pub(crate) fn select_file(
     let magic = probe_magic(file, path)?;
 
     if magic == *b"\0PBP" {
-        if platform.is_some_and(|platform| platform != Platform::PlayStationPortable) {
+        if explicit && selected != Some(Platform::PlayStationPortable) {
             return Err(HashError::new(
                 ErrorKind::UnsupportedMedia,
                 "PBP media requires platform psp",

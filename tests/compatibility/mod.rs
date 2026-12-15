@@ -2,6 +2,7 @@
 //! `tests/reference/compare.py` enables live comparisons; normal tests use the
 //! same literal known hashes without needing a network connection or C compiler.
 
+mod arcade;
 mod game_boy;
 mod img;
 mod mega_drive;

@@ -291,7 +291,7 @@ fn ambiguous_extensions_do_not_choose_a_platform_or_block_content_detection() {
     let iso = write_iso(ps2_files());
     let contents = std::fs::read(iso.path()).unwrap();
 
-    for extension in ["bin", "rom", "zip"] {
+    for extension in ["bin", "rom"] {
         let unknown = write_bytes(extension, &[0; 2048]);
         assert!(generate_hash(unknown.path()).is_err());
         let known = write_bytes(extension, &contents);
@@ -300,9 +300,6 @@ fn ambiguous_extensions_do_not_choose_a_platform_or_block_content_detection() {
             "9745cd29905510c2ea5f801075753cf8"
         );
     }
-
-    let archive = write_bytes("zip", b"PK\x03\x04not a supported game container");
-    assert!(generate_hash(archive.path()).is_err());
 }
 
 #[test]

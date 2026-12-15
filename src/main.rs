@@ -46,10 +46,10 @@ fn usage() -> String {
         "Usage: game-anatomy [--platform {selectors}] [--] <path>\n\n\
          Auto-selects supported media from contents or filename hints: Game Boy family \
          .gba/.gbc/.gb, Nintendo DS .nds, NES .nes/.fds, SNES .bs/.fig/.sfc/.smc/.swc,\n\
-         and Mega Drive / Genesis .md/.gen/.smd.\n\
+         Mega Drive / Genesis .md/.gen/.smd and Arcade .zip/.7z/.neo.\n\
          Unselected .img files hash their unmodified prefix, up to 64 MiB, without console \
          detection.\n\
-         Explicit selection chooses a hasher; it does not enable unsupported formats or ZIPs.\n\
+         Arcade hashes ROM set names without unpacking archives; .neo files hash the ROM payload.\n\
          Prints only the RetroAchievements-compatible MD5."
     )
 }

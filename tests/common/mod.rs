@@ -78,6 +78,48 @@ impl Drop for TempFixture {
     }
 }
 
+/// A uniquely named directory, removed with its contents on drop.
+pub(crate) struct TempTree {
+    root: PathBuf,
+}
+
+impl TempTree {
+    pub(crate) fn new() -> Self {
+        let root = fixture_path("tree");
+        fs::create_dir(&root).expect("create fixture tree");
+
+        Self { root }
+    }
+
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Writes `data` to `relative`, creating its parent directories.
+    pub(crate) fn file(&self, relative: impl AsRef<Path>, data: &[u8]) -> PathBuf {
+        let path = self.root.join(relative);
+
+        fs::create_dir_all(path.parent().expect("fixture file has a parent"))
+            .expect("create fixture parents");
+
+        fs::write(&path, data).expect("write fixture file");
+        path
+    }
+
+    /// Creates the directory `relative` and its parents.
+    pub(crate) fn dir(&self, relative: &str) -> PathBuf {
+        let path = self.root.join(relative);
+        fs::create_dir_all(&path).expect("create fixture directory");
+        path
+    }
+}
+
+impl Drop for TempTree {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
 pub(crate) fn write_bytes(extension: &str, data: &[u8]) -> TempFixture {
     let path = fixture_path(extension);
     std::fs::write(&path, data).expect("write raw fixture");
