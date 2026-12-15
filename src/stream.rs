@@ -27,6 +27,7 @@ pub(crate) fn hash_cartridge_file<R: Read + Seek>(
     } else {
         ("selected", identity_range.start, identity_range.end)
     };
+
     let total = end - position;
 
     file.seek(SeekFrom::Start(position))
@@ -35,6 +36,7 @@ pub(crate) fn hash_cartridge_file<R: Read + Seek>(
     let mut md5 = Md5::new();
     let mut crc32 = include_crc32.then(crc32fast::Hasher::new);
     let mut file_md5 = include_file_md5.then(Md5::new);
+
     let mut buffer = [0; 64 * 1024];
 
     while position < end {
@@ -119,6 +121,7 @@ pub(crate) fn hash_file_crc32(
 pub(crate) fn hash_file_prefix(file: &mut File, size: u64) -> Result<String, HashError> {
     file.rewind()
         .map_err(|error| HashError::io("cannot rewind input", error))?;
+
     let selected = size.min(MAX_INPUT_BYTES);
 
     let mut md5 = Md5::new();

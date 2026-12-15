@@ -266,6 +266,7 @@ where
             format!("{} requested range overflows", entry.name),
         )
     })?;
+
     if requested_end > entry.size {
         return Err(io::Error::new(
             io::ErrorKind::UnexpectedEof,
@@ -275,6 +276,7 @@ where
             ),
         ));
     }
+
     if size == 0 {
         return Ok(());
     }
@@ -284,6 +286,7 @@ where
     let first = entry
         .extents
         .partition_point(|extent| extent.logical_start + u64::from(extent.size) <= offset);
+
     let mut logical_offset = entry
         .extents
         .get(first)
@@ -313,6 +316,7 @@ where
 
         if extent_size != 0 && extent_end > offset {
             let lba = u64::from(extent.lba);
+
             if extent.file_unit_size == 0 {
                 if extent.interleave_gap != 0 {
                     return Err(io::Error::new(
@@ -688,15 +692,19 @@ impl DirectoryBudget {
 
 fn directory_physical_ranges(entry: &DirEntry) -> Result<Vec<(u64, u64)>, Error> {
     let mut ranges = Vec::new();
+
     for_each_entry_chunk(entry, 0, entry.size, |_, lba, size| {
         push_sector_range(&mut ranges, lba, size.div_ceil(ISO_SECTOR as u64))
     })
     .map_err(|error| Error::new(ErrorKind::Malformed, error.to_string()))?;
 
     ranges.sort_unstable_by_key(|(start, _)| *start);
+
     let mut retained = 0;
+
     for index in 0..ranges.len() {
         let (start, end) = ranges[index];
+
         if retained == 0 {
             ranges[retained] = (start, end);
             retained += 1;
@@ -704,6 +712,7 @@ fn directory_physical_ranges(entry: &DirEntry) -> Result<Vec<(u64, u64)>, Error>
         }
 
         let (_, previous_end) = ranges[retained - 1];
+
         if start < previous_end {
             return Err(Error::new(
                 ErrorKind::Malformed,
@@ -713,6 +722,7 @@ fn directory_physical_ranges(entry: &DirEntry) -> Result<Vec<(u64, u64)>, Error>
                 ),
             ));
         }
+
         if start == previous_end {
             ranges[retained - 1].1 = end;
         } else {
@@ -720,6 +730,7 @@ fn directory_physical_ranges(entry: &DirEntry) -> Result<Vec<(u64, u64)>, Error>
             retained += 1;
         }
     }
+
     ranges.truncate(retained);
 
     Ok(ranges)

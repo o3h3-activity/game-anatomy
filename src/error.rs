@@ -56,6 +56,7 @@ impl HashError {
             std::io::ErrorKind::FileTooLarge => ErrorKind::LimitExceeded,
             _ => ErrorKind::Io,
         };
+
         Self {
             kind,
             detail: Detail::Io {
@@ -104,6 +105,7 @@ impl From<disc_image::Error> for HashError {
             disc_image::ErrorKind::Truncated => ErrorKind::TruncatedContent,
             disc_image::ErrorKind::LimitExceeded => ErrorKind::LimitExceeded,
         };
+
         Self {
             kind,
             detail: Detail::Disc(source),
@@ -120,6 +122,7 @@ impl From<iso9660::Error> for HashError {
             iso9660::ErrorKind::Truncated => ErrorKind::TruncatedContent,
             iso9660::ErrorKind::LimitExceeded => ErrorKind::LimitExceeded,
         };
+
         Self {
             kind,
             detail: Detail::Iso(source),

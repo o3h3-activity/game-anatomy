@@ -80,6 +80,7 @@ fn inspect(
     })?;
 
     let mut iso = TargetedIso::new(&mut disc, root);
+
     let platform = match platform {
         Some(platform) => platform,
         None => detect_platform(&mut iso)?,

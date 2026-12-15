@@ -57,6 +57,7 @@ fn generate_hash(py: Python<'_>, path: PathBuf, platform: Option<&str>) -> PyRes
 #[pyo3(signature = (path, *, platform=None))]
 fn game_info(py: Python<'_>, path: PathBuf, platform: Option<&str>) -> PyResult<Py<PyDict>> {
     let platform = parse_platform(platform)?;
+
     let info = py
         .detach(move || match platform {
             Some(platform) => ::game_anatomy::game_info_with_platform(&path, platform),
@@ -66,16 +67,20 @@ fn game_info(py: Python<'_>, path: PathBuf, platform: Option<&str>) -> PyResult<
 
     let platform_slug = info.platform_slug();
     let retroachievements_platform_id = info.retroachievements_platform_id();
+
     let result = PyDict::new(py);
     result.set_item("platform", platform_slug)?;
     result.set_item("serial", info.serial)?;
     result.set_item("identity_md5", info.identity_md5)?;
+
     if let Some(file_crc32) = info.file_crc32 {
         result.set_item("file_crc32", file_crc32)?;
     }
+
     if let Some(file_md5) = info.file_md5 {
         result.set_item("file_md5", file_md5)?;
     }
+
     result.set_item(
         "retroachievements_platform_id",
         retroachievements_platform_id,
@@ -88,6 +93,7 @@ fn game_info(py: Python<'_>, path: PathBuf, platform: Option<&str>) -> PyResult<
 fn game_anatomy(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(generate_hash, module)?)?;
     module.add_function(wrap_pyfunction!(game_info, module)?)?;
+
     module.add(
         "SUPPORTED_PLATFORMS",
         PyTuple::new(
@@ -97,5 +103,6 @@ fn game_anatomy(module: &Bound<'_, PyModule>) -> PyResult<()> {
                 .map(|platform| platform.slug()),
         )?,
     )?;
+
     Ok(())
 }
