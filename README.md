@@ -45,9 +45,9 @@ info = game_info("game.iso", platform="ps2")
 
 ## Platforms compatibility TODO
 
-7071 of 12339 games with achievements are supported:
+8761 of 12339 games with achievements are supported:
 ```text
-███████████▌░░░░░░░░ 57.3%
+██████████████▎░░░░░ 71.0%
 ```
 
 | TODO | Platform (RA ID) | Games with achievements |
@@ -58,9 +58,9 @@ info = game_info("game.iso", platform="ps2")
 | [x] | PlayStation (12) | [931](https://retroachievements.org/system/12-playstation/games) |
 | [x] | Game Boy Advance (5) | [797](https://retroachievements.org/system/5-game-boy-advance/games) |
 | [x] | Nintendo DS (18) | [704](https://retroachievements.org/system/18-nintendo-ds/games) |
-| [ ] | Mega Drive / Genesis (1) | [622](https://retroachievements.org/system/1-genesis-mega-drive/games) |
-| [ ] | Arcade (27) | [547](https://retroachievements.org/system/27-arcade/games) |
-| [ ] | Nintendo 64 (2) | [521](https://retroachievements.org/system/2-nintendo-64/games) |
+| [x] | Mega Drive / Genesis (1) | [622](https://retroachievements.org/system/1-genesis-mega-drive/games) |
+| [x] | Arcade (27) | [547](https://retroachievements.org/system/27-arcade/games) |
+| [x] | Nintendo 64 (2) | [521](https://retroachievements.org/system/2-nintendo-64/games) |
 | [x] | Game Boy (4) | [520](https://retroachievements.org/system/4-game-boy/games) |
 | [x] | Game Boy Color (6) | [431](https://retroachievements.org/system/6-game-boy-color/games) |
 | [x] | PlayStation Portable (41) | [370](https://retroachievements.org/system/41-psp/games) |

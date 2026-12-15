@@ -1,9 +1,9 @@
 //! Offline RetroAchievements-compatible game hashes with automatic or explicit platform selection.
 //!
 //! Supports PlayStation, PlayStation 2, PlayStation Portable, Super Nintendo / Super
-//! Famicom, NES / Famicom, Nintendo DS, Game Boy Advance, Game Boy Color, and Game Boy.
-//! The returned MD5 identifies
-//! platform-selected content, not necessarily the whole input file.
+//! Famicom, NES / Famicom, Nintendo DS, Game Boy Advance, Game Boy Color, Game Boy,
+//! Mega Drive / Genesis, Arcade, and Nintendo 64. The returned MD5 identifies
+//! platform-selected content or an arcade set name, not necessarily the whole input file.
 //!
 //! The command-line interface accepts one path and an optional `--platform` selector.
 //! Run `game-anatomy --help` for the catalog-derived list of selectors.
@@ -37,7 +37,13 @@
 //! file if smaller), even if the bytes start with PSP's PBP signature. With an
 //! explicit Game Boy family selector, an `.m3u` file is hashed as-is; automatic
 //! selection follows its first entry instead. Nintendo DS `.nds`, NES `.nes`/`.fds`, and SNES
-//! `.bs`/`.fig`/`.sfc`/`.smc`/`.swc` select their respective hashers. Optical formats
+//! `.bs`/`.fig`/`.sfc`/`.smc`/`.swc` select their respective hashers.
+//! Mega Drive / Genesis `.md`/`.gen`/`.smd` hash raw bytes; `.bin` alone does not
+//! select a platform. Nintendo 64 `.z64`/`.v64`/`.n64`/`.ndd` use the ROM's first
+//! byte, not the extension, to determine byte order. Arcade `.zip`/`.7z` hash
+//! the name of an existing set, not the archive's bytes, prefixed by the FBNeo
+//! subsystem folder the set lives in however its path is spelled. Arcade `.neo`
+//! hashes the ROM payload after the Geolith header. Optical formats
 //! deliberately claim no ambiguous filename extensions. Explicit selection overrides
 //! hints without auto-detection or fallback.
 
