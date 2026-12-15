@@ -18,7 +18,10 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / "target" / "performance"
 MIB = 1024 * 1024
-CONSOLES = {"auto": 0, "snes": 3, "nes": 7, "ps1": 12, "nds": 18, "ps2": 21, "psp": 41}
+CONSOLES = {
+    "auto": 0, "snes": 3, "gb": 4, "gba": 5, "gbc": 6, "nes": 7,
+    "ps1": 12, "nds": 18, "ps2": 21, "psp": 41,
+}
 
 
 @dataclass(frozen=True)

@@ -107,7 +107,7 @@ int main(int argc, char** argv)
         return benchmark((uint32_t)strtoul(argv[2], NULL, 10), argv[3], iterations);
     }
     if (argc != 3) {
-        fprintf(stderr, "usage: %s [--benchmark] <console-id: 0=auto|3|7|12|18|21|41> <image> [iterations]\n", argv[0]);
+        fprintf(stderr, "usage: %s [--benchmark] <console-id: 0=auto|3|4|5|6|7|12|18|21|41> <image> [iterations]\n", argv[0]);
         return 2;
     }
     console_id = (uint32_t)strtoul(argv[1], NULL, 10);
