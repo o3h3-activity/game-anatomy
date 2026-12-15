@@ -4,7 +4,7 @@ use std::path::Path;
 use crate::input::probe_magic;
 use crate::media::TargetedIso;
 use crate::platforms::nes::NesHeader;
-use crate::platforms::{ps1, ps2, psp, snes};
+use crate::platforms::{mega_drive, ps1, ps2, psp, snes};
 use crate::{ErrorKind, HashError, Platform};
 
 pub(crate) enum FileSelection {
@@ -46,9 +46,12 @@ pub(crate) fn select_file(
 
     let selected = platform.or_else(|| hinted_platform(path));
     let selection = match selected {
-        Some(raw @ (Platform::GameBoyAdvance | Platform::GameBoyColor | Platform::GameBoy)) => {
-            return Ok(FileSelection::RawCartridge(raw));
-        }
+        Some(
+            raw @ (Platform::GameBoyAdvance
+            | Platform::GameBoyColor
+            | Platform::GameBoy
+            | Platform::MegaDrive),
+        ) => return Ok(FileSelection::RawCartridge(raw)),
         Some(Platform::NintendoDs) => Some(FileSelection::NintendoDs),
         Some(Platform::SuperNintendo) => Some(FileSelection::Snes),
         Some(Platform::PlayStation | Platform::PlayStation2 | Platform::PlayStationPortable) => {
@@ -78,6 +81,11 @@ pub(crate) fn select_file(
 
     if header.is_some() || selected == Some(Platform::NintendoEntertainmentSystem) {
         return Ok(FileSelection::Nes { header });
+    }
+
+    // Sega CD's SEGADISCSYSTEM volume header can precede a Genesis ROM header.
+    if magic != *b"SEGA" && mega_drive::probe(file, size)? {
+        return Ok(FileSelection::RawCartridge(Platform::MegaDrive));
     }
 
     if snes::probe(file, size)? {

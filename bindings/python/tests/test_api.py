@@ -86,7 +86,8 @@ class ApiTests(unittest.TestCase):
     def test_supported_platforms_are_the_accepted_selectors(self):
         self.assertEqual(
             game_anatomy.SUPPORTED_PLATFORMS,
-            ("ps1", "ps2", "psp", "snes", "nes", "nds", "gba", "gbc", "gb"),
+            ("ps1", "ps2", "psp", "snes", "nes", "nds", "gba", "gbc", "gb",
+             "megadrive"),
         )
 
     def test_errors_are_mapped_for_python_callers(self):

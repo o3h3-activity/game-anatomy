@@ -50,6 +50,7 @@ platform_catalog! {
     GameBoyAdvance => ("gba", "Game Boy Advance", 5, ["gba"]),
     GameBoyColor => ("gbc", "Game Boy Color", 6, ["gbc"]),
     GameBoy => ("gb", "Game Boy", 4, ["gb"]),
+    MegaDrive => ("megadrive", "Mega Drive / Genesis", 1, ["md", "gen", "smd"]),
 }
 
 impl Platform {
@@ -154,6 +155,7 @@ mod tests {
             (Platform::GameBoyAdvance, "gba", 5),
             (Platform::GameBoyColor, "gbc", 6),
             (Platform::GameBoy, "gb", 4),
+            (Platform::MegaDrive, "megadrive", 1),
         ];
 
         assert_eq!(Platform::ALL.len(), expected.len());

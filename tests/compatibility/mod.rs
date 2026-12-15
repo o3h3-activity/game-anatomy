@@ -4,6 +4,7 @@
 
 mod game_boy;
 mod img;
+mod mega_drive;
 mod nds;
 mod nes;
 mod playlists;

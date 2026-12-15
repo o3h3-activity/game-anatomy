@@ -95,7 +95,8 @@ fn inspect(
         | Platform::NintendoDs
         | Platform::GameBoyAdvance
         | Platform::GameBoyColor
-        | Platform::GameBoy => unreachable!("cartridge selection precedes optical media parsing"),
+        | Platform::GameBoy
+        | Platform::MegaDrive => unreachable!("non-optical selections are handled above"),
     };
 
     Ok(platform.info(identity_md5, serial))

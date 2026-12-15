@@ -45,7 +45,8 @@ fn usage() -> String {
     format!(
         "Usage: game-anatomy [--platform {selectors}] [--] <path>\n\n\
          Auto-selects supported media from contents or filename hints: Game Boy family \
-         .gba/.gbc/.gb, Nintendo DS .nds, NES .nes/.fds, and SNES .bs/.fig/.sfc/.smc/.swc.\n\
+         .gba/.gbc/.gb, Nintendo DS .nds, NES .nes/.fds, SNES .bs/.fig/.sfc/.smc/.swc,\n\
+         and Mega Drive / Genesis .md/.gen/.smd.\n\
          Unselected .img files hash their unmodified prefix, up to 64 MiB, without console \
          detection.\n\
          Explicit selection chooses a hasher; it does not enable unsupported formats or ZIPs.\n\
