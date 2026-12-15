@@ -52,6 +52,7 @@ platform_catalog! {
     GameBoy => ("gb", "Game Boy", 4, ["gb"]),
     MegaDrive => ("megadrive", "Mega Drive / Genesis", 1, ["md", "gen", "smd"]),
     Arcade => ("arcade", "Arcade", 27, ["zip", "7z", "neo"]),
+    Nintendo64 => ("n64", "Nintendo 64", 2, ["z64", "v64", "n64", "ndd"]),
 }
 
 impl Platform {
@@ -158,6 +159,7 @@ mod tests {
             (Platform::GameBoy, "gb", 4),
             (Platform::MegaDrive, "megadrive", 1),
             (Platform::Arcade, "arcade", 27),
+            (Platform::Nintendo64, "n64", 2),
         ];
 
         assert_eq!(Platform::ALL.len(), expected.len());

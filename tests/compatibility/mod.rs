@@ -6,6 +6,7 @@ mod arcade;
 mod game_boy;
 mod img;
 mod mega_drive;
+mod n64;
 mod nds;
 mod nes;
 mod playlists;

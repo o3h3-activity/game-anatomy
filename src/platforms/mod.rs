@@ -1,5 +1,6 @@
 pub(crate) mod arcade;
 pub(crate) mod mega_drive;
+pub(crate) mod n64;
 pub(crate) mod nds;
 pub(crate) mod nes;
 pub(crate) mod playstation;

@@ -6,7 +6,7 @@ use iso9660::read_root;
 
 use crate::input::{open, resolve_playlists};
 use crate::media::{DiscSectors, TargetedIso};
-use crate::platforms::{arcade, nds, nes, ps1, ps2, psp, snes};
+use crate::platforms::{arcade, n64, nds, nes, ps1, ps2, psp, snes};
 use crate::selection::{FileSelection, detect_platform, hinted_platform, select_file};
 use crate::{ErrorKind, GameInfo, HashError, Platform, stream};
 
@@ -29,6 +29,7 @@ fn inspect(
             | Platform::GameBoyColor
             | Platform::GameBoy
             | Platform::Arcade
+            | Platform::Nintendo64,
         ) => Cow::Borrowed(input),
         _ => resolve_playlists(input)?,
     };
@@ -69,6 +70,7 @@ fn inspect(
                 false,
             );
         }
+        FileSelection::Nintendo64 => return n64::hash_n64(&mut file, size, include_metadata),
         FileSelection::NintendoDs => return nds::hash_nds(&mut file, size, include_metadata),
         FileSelection::Nes { header } => {
             return nes::hash_nes(&mut file, size, header, include_metadata, standalone);
@@ -106,7 +108,8 @@ fn inspect(
         | Platform::GameBoyColor
         | Platform::GameBoy
         | Platform::MegaDrive
-        | Platform::Arcade => unreachable!("non-optical selections are handled above"),
+        | Platform::Arcade
+        | Platform::Nintendo64 => unreachable!("non-optical selections are handled above"),
     };
 
     Ok(platform.info(identity_md5, serial))

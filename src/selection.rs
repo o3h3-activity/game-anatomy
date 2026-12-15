@@ -11,6 +11,7 @@ pub(crate) enum FileSelection {
     GenericPrefix,
     PspPbp,
     RawCartridge(Platform),
+    Nintendo64,
     NintendoDs,
     Nes { header: Option<NesHeader> },
     Snes,
@@ -31,8 +32,8 @@ pub(crate) fn hinted_platform(path: &Path) -> Option<Platform> {
     })
 }
 
-/// Raw cartridges use the named bytes regardless of magic. Other file hashers
-/// retain the existing PBP precedence.
+/// Raw cartridges use the named bytes regardless of magic. N64 validates its
+/// own byte order. Other file hashers retain the existing PBP precedence.
 pub(crate) fn select_file(
     path: &Path,
     selected: Option<Platform>,
@@ -55,6 +56,7 @@ pub(crate) fn select_file(
             | Platform::GameBoy
             | Platform::MegaDrive),
         ) => return Ok(FileSelection::RawCartridge(raw)),
+        Some(Platform::Nintendo64) => return Ok(FileSelection::Nintendo64),
         Some(Platform::Arcade) => unreachable!("Arcade selects by path before opening the file"),
         Some(Platform::NintendoDs) => Some(FileSelection::NintendoDs),
         Some(Platform::SuperNintendo) => Some(FileSelection::Snes),
@@ -85,6 +87,15 @@ pub(crate) fn select_file(
 
     if header.is_some() || selected == Some(Platform::NintendoEntertainmentSystem) {
         return Ok(FileSelection::Nes { header });
+    }
+
+    // A single byte is enough to choose byte order for a known N64 input,
+    // but require a full cartridge signature to identify ambiguous files.
+    if matches!(
+        u32::from_be_bytes(magic),
+        0x80371240 | 0x37804012 | 0x40123780
+    ) {
+        return Ok(FileSelection::Nintendo64);
     }
 
     // Sega CD's SEGADISCSYSTEM volume header can precede a Genesis ROM header.
