@@ -13,6 +13,7 @@ use crate::{ErrorKind, HashError};
 pub(crate) fn open(path: &Path) -> Result<(File, Metadata), HashError> {
     let file = File::open(path)
         .map_err(|error| HashError::io(format!("cannot open input {}", path.display()), error))?;
+
     let metadata = file
         .metadata()
         .map_err(|error| HashError::io(format!("cannot stat input {}", path.display()), error))?;
@@ -128,6 +129,7 @@ pub(crate) fn probe_magic(file: &mut File, path: &Path) -> Result<[u8; 4], HashE
             error,
         )
     })?;
+
     let mut magic = [0; 4];
     if let Err(error) = file.read_exact(&mut magic) {
         if error.kind() != std::io::ErrorKind::UnexpectedEof {
