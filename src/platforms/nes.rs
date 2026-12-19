@@ -50,6 +50,7 @@ pub(crate) fn hash_nes(
     } else {
         0
     };
+
     let include_file_md5 = include_metadata
         && standalone
         && header == Some(NesHeader::Cartridge)

@@ -74,6 +74,7 @@ fn ps2_matches_pinned_rcheevos_vector() {
 fn psp_iso_matches_pinned_rcheevos_vector() {
     let mut param = vec![b'S'; 2048];
     param[..4].copy_from_slice(b"PSF\0");
+
     let mut eboot = vec![b'E'; 2048];
     eboot[..5].copy_from_slice(b"EBOOT");
 
@@ -158,6 +159,7 @@ fn hash_ignores_unused_path_table_but_rejects_truncated_selected_content() {
     );
 
     iso.truncate_file("SLUS_999.99", 2047);
+
     assert_eq!(
         generate_hash(iso.path()).unwrap_err().kind(),
         ErrorKind::TruncatedContent
@@ -185,6 +187,7 @@ fn malformed_metadata_for_one_platform_does_not_mask_another_platforms_evidence(
     iso.overwrite(21 * 2048, &[1]);
 
     let ps2 = game_info_with_platform(iso.path(), Platform::PlayStation2).unwrap();
+
     assert_eq!(game_info(iso.path()).unwrap(), ps2);
     assert!(
         generate_hash_with_platform(iso.path(), Platform::PlayStationPortable)
@@ -204,17 +207,23 @@ fn rejected_psp_directory_does_not_poison_ps2_boot_subdirectory() {
             IsoFile::new("PSP_GAME/PARAM.SFO", b"\0PSF".to_vec()),
         ]);
         let expected = game_info_with_platform(iso.path(), Platform::PlayStation2).unwrap();
+
         let image = std::fs::read(iso.path()).unwrap();
         let mut position = 20 * 2048;
+
         loop {
             let length = usize::from(image[position]);
             assert_ne!(length, 0, "fixture contains PSP_GAME directory");
+
             let name_length = usize::from(image[position + 32]);
+
             if &image[position + 33..position + 33 + name_length] == b"PSP_GAME" {
                 break;
             }
+
             position += length;
         }
+
         iso.overwrite(position as u64 + 10, &declared_size.to_le_bytes());
         iso.overwrite(position as u64 + 14, &declared_size.to_be_bytes());
 
@@ -294,6 +303,7 @@ fn ambiguous_extensions_do_not_choose_a_platform_or_block_content_detection() {
     for extension in ["bin", "rom"] {
         let unknown = write_bytes(extension, &[0; 2048]);
         assert!(generate_hash(unknown.path()).is_err());
+
         let known = write_bytes(extension, &contents);
         assert_eq!(
             generate_hash(known.path()).unwrap(),
@@ -317,6 +327,7 @@ fn explicit_platform_never_falls_back_or_skips_selected_content_errors() {
 
     let ps2 = write_iso(ps2_files());
     assert!(generate_hash_with_platform(ps2.path(), Platform::PlayStation).is_err());
+
     ps2.truncate_file("SLUS_999.99", 2047);
     assert!(generate_hash_with_platform(ps2.path(), Platform::PlayStation2).is_err());
 
@@ -352,6 +363,7 @@ fn raw_sector_framing_and_cue_offsets_preserve_game_hash() {
         }
 
         let bin = write_bytes("bin", &raw);
+
         assert_eq!(
             generate_hash(bin.path()).unwrap(),
             "9745cd29905510c2ea5f801075753cf8"
@@ -385,6 +397,7 @@ fn pbp_caps_content_at_64_mib() {
     bytes[64 * 1024 * 1024..].fill(b'X');
 
     let pbp = write_bytes("pbp", &bytes);
+
     assert_eq!(
         generate_hash(pbp.path()).unwrap(),
         "5ae7d49682dfb4b7990d1124b0dadce0"
@@ -477,6 +490,7 @@ fn psp_serial_comes_from_sfo_in_iso_and_pbp() {
     let file = write_bytes("pbp", &pbp);
 
     let info = game_info(file.path()).unwrap();
+
     assert_eq!(info.platform, Some(Platform::PlayStationPortable));
     assert_eq!(info.serial.as_deref(), Some("ULUS12345"));
     assert_eq!(info.retroachievements_platform_id(), 41);

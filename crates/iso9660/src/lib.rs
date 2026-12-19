@@ -340,6 +340,7 @@ where
                 let unit_bytes = u64::from(extent.file_unit_size) * ISO_SECTOR as u64;
                 let first_unit = offset.saturating_sub(logical_offset) / unit_bytes;
                 let last_unit = (requested_end.min(extent_end) - 1 - logical_offset) / unit_bytes;
+
                 let unit_stride = u64::from(extent.file_unit_size)
                     .checked_add(u64::from(extent.interleave_gap))
                     .ok_or_else(|| {
@@ -357,6 +358,7 @@ where
                         )
                     })?;
                     let unit_size = (extent_size - unit_offset).min(unit_bytes);
+
                     let unit_lba = unit_index
                         .checked_mul(unit_stride)
                         .and_then(|delta| lba.checked_add(delta))
@@ -366,6 +368,7 @@ where
                                 format!("{} interleaved extent overflows", entry.name),
                             )
                         })?;
+
                     visit(
                         logical_offset + unit_offset,
                         unit_lba,
@@ -450,6 +453,7 @@ fn read_dir_extent<S: SectorSource>(
     directory
         .stream(disc, directory.size, |bytes| parser.feed(bytes))
         .map_err(|error| Error::io(format!("read directory {}", directory.name), error))?;
+
     parser.finish()
 }
 
@@ -592,6 +596,7 @@ impl<'a> DirectoryParser<'a> {
                         format!("multi-extent size overflow for {}", entry.name),
                     )
                 })?;
+
                 last.extents
                     .extend(entry.extents.into_iter().map(|extent| FileExtent {
                         logical_start,
@@ -862,6 +867,7 @@ impl<'a, S: SectorSource> TargetedIso<'a, S> {
                 format!("{} requested range overflows", entry.name),
             )
         })?;
+
         if end > entry.size {
             return Err(io::Error::new(
                 io::ErrorKind::UnexpectedEof,
@@ -873,12 +879,14 @@ impl<'a, S: SectorSource> TargetedIso<'a, S> {
         }
 
         let mut written = 0;
+
         for_each_entry_chunk(entry, offset, size, |chunk_offset, lba, chunk_size| {
             let chunk_end = chunk_offset.checked_add(chunk_size).ok_or_else(|| {
                 io::Error::new(io::ErrorKind::InvalidData, "ISO entry chunk overflows")
             })?;
             let read_start = chunk_offset.max(offset);
             let read_end = chunk_end.min(end);
+
             if read_start == read_end {
                 return Ok(());
             }
@@ -887,6 +895,7 @@ impl<'a, S: SectorSource> TargetedIso<'a, S> {
             let read_size = usize::try_from(read_end - read_start).map_err(|_| {
                 io::Error::new(io::ErrorKind::InvalidData, "ISO entry chunk is too large")
             })?;
+
             read_entry_chunk(
                 self.disc,
                 lba,
@@ -968,6 +977,7 @@ fn read_entry_chunk<S: SectorSource>(
         let take = (ISO_SECTOR - sector_offset).min(buffer.len());
         buffer[..take].copy_from_slice(&sector[sector_offset..sector_offset + take]);
         written = take;
+
         lba = lba
             .checked_add(1)
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "ISO entry LBA overflows"))?;
@@ -1051,6 +1061,7 @@ mod tests {
         };
         let mut source = TruncatedSource;
         let mut iso = TargetedIso::new(&mut source, root.clone());
+
         let first = match iso.read_directory(&root) {
             Err(error) => error,
             Ok(_) => panic!("truncated directory unexpectedly parsed"),
@@ -1078,11 +1089,13 @@ mod tests {
         {
             let zeroes = [0; ISO_SECTOR];
             let mut remaining = size;
+
             while remaining != 0 {
                 let chunk = remaining.min(ISO_SECTOR as u64) as usize;
                 feed(&zeroes[..chunk]);
                 remaining -= chunk as u64;
             }
+
             Ok(size)
         }
     }
@@ -1160,9 +1173,11 @@ mod tests {
         {
             self.streamed.push((lba, size));
             let mut offset = 0;
+
             while offset < size {
                 let chunk_size = self.chunk_size.max(1).min((size - offset) as usize);
                 let mut chunk = Vec::with_capacity(chunk_size);
+
                 while chunk.len() < chunk_size {
                     let absolute = lba
                         .checked_mul(ISO_SECTOR as u64)
@@ -1183,9 +1198,11 @@ mod tests {
                     let take = (chunk_size - chunk.len()).min(ISO_SECTOR - within_sector);
                     chunk.extend_from_slice(&sector[within_sector..within_sector + take]);
                 }
+
                 feed(&chunk);
                 offset += chunk_size as u64;
             }
+
             Ok(size)
         }
     }
@@ -1278,6 +1295,7 @@ mod tests {
         budget
             .consume_directory(&test_entry("FIRST", 20, ISO_SECTOR as u32, 0x02))
             .expect("first directory must be accepted");
+
         let overlapping = DirEntry {
             name: String::from("OVERLAP"),
             size: (ISO_SECTOR * 2) as u64,
@@ -1337,6 +1355,7 @@ mod tests {
         sectors[4].fill(b'B');
         sectors[10].fill(b'C');
         sectors[12].fill(b'D');
+
         let entry = DirEntry {
             name: String::from("DATA"),
             size: (ISO_SECTOR + 52 + ISO_SECTOR * 2) as u64,
@@ -1382,6 +1401,7 @@ mod tests {
             sectors[5].fill(b'B');
             sectors[10].fill(b'C');
             sectors[11].fill(b'D');
+
             let entry = DirEntry {
                 name: String::from("DATA"),
                 size: (first_size + ISO_SECTOR * 2) as u64,
@@ -1403,10 +1423,12 @@ mod tests {
                 ],
                 flags: 0,
             };
+
             let mut expected = vec![b'A'; first_size.min(ISO_SECTOR)];
             expected.resize(first_size, b'B');
             expected.extend_from_slice(&sectors[10]);
             expected.extend_from_slice(&sectors[11]);
+
             let mut source = MemorySource::with_sectors(sectors, 37);
             let mut streamed = Vec::new();
 
@@ -1438,10 +1460,12 @@ mod tests {
                 *byte = (lba * 31 + index * 7) as u8;
             }
         }
+
         let mut records = Vec::new();
         for (lba, size, flags) in [(3, 100, 0x80), (5, 0, 0x80), (6, 2100, 0x80), (9, 52, 0)] {
             records.extend(directory_record("DATA", lba, size, flags));
         }
+
         let mut parsed_records = 0;
         let mut parser = DirectoryParser::new(&mut parsed_records);
         parser.feed(&records);
@@ -1450,6 +1474,7 @@ mod tests {
             .expect("multi-extent records must parse")
             .pop()
             .expect("merged entry exists");
+
         let mut expected = sectors[3][..100].to_vec();
         expected.extend_from_slice(sectors[6..8].as_flattened().get(..2100).unwrap());
         expected.extend_from_slice(&sectors[9][..52]);
@@ -1486,11 +1511,13 @@ mod tests {
             self.stream_calls += 1;
             let zeroes = [0; ISO_SECTOR];
             let mut remaining = size;
+
             while remaining != 0 {
                 let chunk = remaining.min(ISO_SECTOR as u64) as usize;
                 feed(&zeroes[..chunk]);
                 remaining -= chunk as u64;
             }
+
             Ok(size)
         }
     }

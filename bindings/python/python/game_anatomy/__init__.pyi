@@ -1,6 +1,7 @@
 from os import PathLike
 from typing import Final, NotRequired, TypedDict
 
+
 class _GameInfo(TypedDict):
     platform: str
     serial: str | None
@@ -9,7 +10,9 @@ class _GameInfo(TypedDict):
     file_crc32: NotRequired[str]
     file_md5: NotRequired[str]
 
+
 SUPPORTED_PLATFORMS: Final[tuple[str, ...]]
+
 
 def generate_hash(path: str | PathLike[str], *, platform: str | None = ...) -> str: ...
 

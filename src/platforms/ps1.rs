@@ -31,6 +31,7 @@ fn read_header(
     let sector = iso
         .read_first_sector(entry)
         .map_err(|error| HashError::io(format!("cannot read {}", entry.name), error))?;
+
     let mut header = [0; 32];
     header.copy_from_slice(&sector[..32]);
 

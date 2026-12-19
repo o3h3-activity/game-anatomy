@@ -56,6 +56,7 @@ pub(crate) fn hash_nds(
 
     let mut md5 = Md5::new();
     md5.update(&header[..0x160]);
+
     let mut buffer = [0; 64 * 1024];
 
     for (offset, size, name) in [
@@ -69,6 +70,7 @@ pub(crate) fn hash_nds(
 
         while remaining != 0 {
             let wanted = remaining.min(buffer.len() as u64) as usize;
+
             file.read_exact(&mut buffer[..wanted]).map_err(|error| {
                 HashError::io(
                     format!("cannot supply all {size} selected Nintendo DS {name} bytes"),

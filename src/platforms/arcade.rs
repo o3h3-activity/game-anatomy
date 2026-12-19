@@ -109,14 +109,17 @@ fn set_location(path: &[u8]) -> (Option<&[u8]>, Option<&[u8]>) {
         path.rsplit(|&byte| matches!(byte, b'/' | b'\\'))
             .filter(move |&name| match name {
                 b"" | b"." => false,
+
                 b".." => {
                     pending_parents += 1;
                     false
                 }
+
                 _ if pending_parents > 0 => {
                     pending_parents -= 1;
                     false
                 }
+
                 _ => true,
             });
 

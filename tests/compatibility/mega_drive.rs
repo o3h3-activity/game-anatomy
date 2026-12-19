@@ -18,6 +18,7 @@ fn rom_hints_and_explicit_playlists_hash_unmodified_bytes() {
     for extension in ["MD", "Gen", "smd"] {
         let rom = write_bytes(extension, b"NES\x1a0123456789abpayload");
         let playlist = write_bytes("m3u", format!("{}\n", rom.path().display()).as_bytes());
+
         for path in [rom.path(), playlist.path()] {
             check_reference(path, "1", &expected.identity_md5);
             assert_eq!(game_info(path).unwrap(), expected);
@@ -33,6 +34,7 @@ fn rom_hints_and_explicit_playlists_hash_unmodified_bytes() {
 #[test]
 fn cartridge_system_names_identify_bin_roms_but_not_other_sega_platforms() {
     let mut bytes = [0; 512];
+
     for system in [
         b"SEGA GENESIS    ",
         b"SEGA MEGA DRIVE ",
@@ -43,17 +45,20 @@ fn cartridge_system_names_identify_bin_roms_but_not_other_sega_platforms() {
         let expected = file_md5(rom.path());
         check_reference(rom.path(), "0", &expected);
         let info = game_info(rom.path()).unwrap();
+
         assert_eq!(info.platform, Some(Platform::MegaDrive));
         assert_eq!(info.identity_md5, expected);
     }
 
     bytes[..16].copy_from_slice(b"SEGADISCSYSTEM  ");
     let disc = write_bytes("bin", &bytes);
+
     assert!(generate_hash(disc.path()).is_err());
 
     bytes[..16].fill(0);
     bytes[0x100..0x110].copy_from_slice(b"SEGA 32X        ");
     let other = write_bytes("bin", &bytes);
+
     assert!(generate_hash(other.path()).is_err());
     assert_eq!(
         generate_hash_with_platform(other.path(), Platform::MegaDrive).unwrap(),

@@ -52,6 +52,7 @@ def build_reference():
 
     source = BUILD / f"rcheevos-{REVISION}"
     binary = BUILD / "rc-hash"
+
     subprocess.run(
         [
             *shlex.split(os.environ.get("CC", "cc")),
@@ -69,6 +70,7 @@ def build_reference():
         check=True,
         cwd=ROOT,
     )
+
     return binary
 
 

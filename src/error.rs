@@ -88,6 +88,7 @@ impl std::error::Error for HashError {
         match &self.detail {
             Detail::Message(_) => None,
             Detail::Io { source, .. } => Some(source),
+
             // The wrapped media error's message is already this error's
             // message; expose its cause directly so reports do not repeat it.
             Detail::Disc(source) => std::error::Error::source(source),

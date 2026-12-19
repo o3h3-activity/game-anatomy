@@ -61,6 +61,7 @@ pub(crate) fn sfo_serial(
             let value_offset = read_u32(entry, 12)? as u64;
 
             let key_start = key_table_offset.checked_add(key_offset)?;
+
             if key_start > last_key_nul {
                 return None;
             }
@@ -86,6 +87,7 @@ pub(crate) fn sfo_serial(
 
             let mut value = vec![0; value_length.try_into().ok()?];
             reader.read_exact_at(value_start, &mut value)?;
+
             if value.pop()? != 0 {
                 return None;
             }
@@ -167,6 +169,7 @@ where
 
     fn read_exact_at(&mut self, offset: u64, buffer: &mut [u8]) -> Option<()> {
         let end = offset.checked_add(buffer.len() as u64)?;
+
         if end > self.length {
             return None;
         }
@@ -198,6 +201,7 @@ where
 
     fn key_matches_disc_id(&mut self, key_start: u64, value_table_offset: u64) -> Option<bool> {
         let key_end = key_start.checked_add(DISC_ID_KEY.len() as u64)?;
+
         if key_end > value_table_offset {
             return Some(false);
         }
@@ -205,6 +209,7 @@ where
         let window_end = self
             .key_window_offset
             .checked_add(self.key_window_length as u64)?;
+
         if key_start < self.key_window_offset || key_end > window_end {
             let window_length = (value_table_offset - key_start)
                 .min(SFO_KEY_WINDOW_SIZE as u64)
@@ -217,6 +222,7 @@ where
 
         let start: usize = (key_start - self.key_window_offset).try_into().ok()?;
         let end = start.checked_add(DISC_ID_KEY.len())?;
+
         Some(self.key_window.get(start..end)? == DISC_ID_KEY)
     }
 }
@@ -458,10 +464,13 @@ mod tests {
         let mut pbp = Vec::with_capacity(PBP_HEADER_SIZE + sfo.len());
         pbp.extend_from_slice(b"\0PBP");
         pbp.extend_from_slice(&0x0001_0000_u32.to_le_bytes());
+
         for offset in offsets {
             pbp.extend_from_slice(&offset.to_le_bytes());
         }
+
         pbp.extend_from_slice(sfo);
+
         pbp
     }
 
@@ -469,6 +478,7 @@ mod tests {
         let mut pbp = Vec::with_capacity(PBP_HEADER_SIZE);
         pbp.extend_from_slice(b"\0PBP");
         pbp.extend_from_slice(&0x0001_0000_u32.to_le_bytes());
+
         for offset in [
             param_start,
             param_end,
@@ -481,6 +491,7 @@ mod tests {
         ] {
             pbp.extend_from_slice(&(offset as u32).to_le_bytes());
         }
+
         pbp
     }
 
@@ -512,6 +523,7 @@ mod tests {
                 .length
                 .saturating_sub(self.position)
                 .min(buffer.len() as u64) as usize;
+
             if length == 0 {
                 return Ok(0);
             }
@@ -522,6 +534,7 @@ mod tests {
                 let range_end = *range_offset + range.len() as u64;
                 let overlap_start = self.position.max(*range_offset);
                 let overlap_end = end.min(range_end);
+
                 if overlap_start < overlap_end {
                     let output_start = (overlap_start - self.position) as usize;
                     let source_start = (overlap_start - *range_offset) as usize;
@@ -544,6 +557,7 @@ mod tests {
                 SeekFrom::End(offset) => self.length as i128 + offset as i128,
                 SeekFrom::Current(offset) => self.position as i128 + offset as i128,
             };
+
             if !(0..=u64::MAX as i128).contains(&position) {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,

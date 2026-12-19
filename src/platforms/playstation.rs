@@ -140,6 +140,7 @@ impl SystemCnf {
     /// that enter the identity hash.
     pub(crate) fn boot_target(&self, key: BootKey) -> Option<BootTarget> {
         let identity_name = self.boot_name(key)?;
+
         // ISO 9660 names are ASCII and never contain `/`; rcheevos treats `/`
         // as part of the name, so such targets cannot resolve there either.
         let lookup_name = std::str::from_utf8(identity_name)

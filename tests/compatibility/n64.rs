@@ -67,6 +67,7 @@ fn unknown_extension_requires_full_cartridge_magic() {
         (&[0x37, 0x80], "6b57bd4ce0836d6b4f4281ab1177cd6f"),
     ] {
         let rom = write_bytes("rom", bytes);
+
         assert!(generate_hash(rom.path()).is_err());
         assert_eq!(
             generate_hash_with_platform(rom.path(), Platform::Nintendo64).unwrap(),
@@ -88,6 +89,7 @@ fn invalid_byte_order_and_incomplete_swapped_units_are_rejected() {
         (&[0x40], ErrorKind::TruncatedContent),
     ] {
         let rom = write_bytes("n64", bytes);
+
         assert_eq!(game_info(rom.path()).unwrap_err().kind(), kind);
     }
 }
@@ -100,6 +102,7 @@ fn cap_applies_to_normalized_identity_but_not_to_raw_crc32() {
     let expected = "87ad96c3331e7f7693035c0c218a8040";
     check_reference(rom.path(), "2", expected);
     let info = game_info(rom.path()).unwrap();
+
     assert_eq!(info.identity_md5, expected);
     assert_eq!(info.file_crc32.as_deref(), Some("05c19538"));
 }

@@ -196,12 +196,14 @@ fn sets_must_exist_and_have_a_name() {
     };
 
     let missing = tree.root().join("NES/game.zip");
+
     assert_eq!(game_info(&missing).unwrap_err().kind(), ErrorKind::Io);
     assert_eq!(error_kind(&missing), ErrorKind::Io);
     assert_eq!(error_kind(&tree.root().join("game")), ErrorKind::Io);
 
     for name in [".zip", "NES/.7z"] {
         let unnamed = tree.file(name, b"");
+
         assert_eq!(
             game_info(&unnamed).unwrap_err().kind(),
             ErrorKind::MissingContent

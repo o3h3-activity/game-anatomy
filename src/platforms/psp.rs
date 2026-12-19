@@ -21,6 +21,7 @@ pub(crate) fn hash_pbp(
     let serial = include_serial
         .then(|| serial::pbp_serial(file, size))
         .flatten();
+
     Ok(Platform::PlayStationPortable.info(identity_md5, serial))
 }
 
@@ -30,6 +31,7 @@ pub(crate) fn hash_iso(
 ) -> Result<(String, Option<String>), HashError> {
     let identity_md5 = hash_psp_iso(iso)?;
     let serial = include_serial.then(|| psp_serial(iso)).flatten();
+
     Ok((identity_md5, serial))
 }
 

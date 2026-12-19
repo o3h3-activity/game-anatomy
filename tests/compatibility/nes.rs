@@ -82,6 +82,7 @@ fn nes_headers_do_not_change_the_payload_hash() {
         check_hash(image.path(), expected);
 
         let info = game_info(image.path()).unwrap();
+
         assert_eq!(info.platform, Some(Platform::NintendoEntertainmentSystem));
         assert_eq!(info.identity_md5, expected);
         assert_eq!(info.file_crc32, Some(file_crc32(image.path())));
@@ -180,6 +181,7 @@ fn nes_selection_follows_playlists_and_does_not_override_explicit_platforms() {
     let expected = "221994040b14294bdf7fbc128e66633c";
     check_reference(playlist.path(), "0", expected);
     let info = game_info(playlist.path()).unwrap();
+
     assert_eq!(info.platform, Some(Platform::NintendoEntertainmentSystem));
     assert_eq!(info.identity_md5, expected);
 
@@ -204,6 +206,7 @@ fn snes_hints_outrank_nes_header_magic() {
         check_reference(image.path(), "0", expected);
 
         let info = game_info(image.path()).unwrap();
+
         assert_eq!(info.platform, Some(Platform::SuperNintendo));
         assert_eq!(info.identity_md5, expected);
         check_hash(image.path(), "967bb8b5e6ef3d6cb034dc334f47c1b4");
@@ -243,6 +246,7 @@ fn nes_file_md5_covers_every_byte_of_a_standalone_headered_rom() {
 
     // The identity MD5 still skips the 16-byte header, so the digests differ.
     let identity = write_bytes("bin", &bytes[HEADER_BYTES as usize..]);
+
     assert_eq!(info.identity_md5, file_md5(identity.path()));
     assert_ne!(info.identity_md5, whole);
     assert_eq!(generate_hash(image.path()).unwrap(), info.identity_md5);
@@ -272,10 +276,12 @@ fn nes_header_bytes_change_the_file_md5_but_not_the_identity() {
 fn nes_file_md5_is_reported_up_to_sixteen_mebibytes_inclusive() {
     let at_cap = sized_cartridge(MAX_FILE_MD5_BYTES);
     let info = nes_info(at_cap.path());
+
     assert_eq!(info.file_md5, Some(file_md5(at_cap.path())));
 
     let over_cap = sized_cartridge(MAX_FILE_MD5_BYTES + 1);
     let info = nes_info(over_cap.path());
+
     assert_eq!(info.file_md5, None);
     // Identity hashing and the existing whole-file CRC32 are unaffected by the cap.
     assert_eq!(info.file_crc32, Some(file_crc32(over_cap.path())));

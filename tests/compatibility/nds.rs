@@ -160,6 +160,7 @@ fn nds_accepts_the_arm_size_boundary_and_rejects_overflowing_sizes() {
     // Keep all declared code available so the size guard, not truncation, rejects it.
     image.overwrite(0x3c, &1_u32.to_le_bytes());
     image.overwrite((0x200 + ARM_LIMIT) as u64, &[0]);
+
     assert_eq!(
         generate_hash_with_platform(image.path(), Platform::NintendoDs)
             .unwrap_err()
@@ -168,6 +169,7 @@ fn nds_accepts_the_arm_size_boundary_and_rejects_overflowing_sizes() {
     );
 
     image.overwrite(0x2c, &u32::MAX.to_le_bytes());
+
     assert_eq!(
         generate_hash_with_platform(image.path(), Platform::NintendoDs)
             .unwrap_err()
@@ -181,6 +183,7 @@ fn nds_rejects_truncated_headers_and_required_arm_data() {
     let platform = Platform::NintendoDs;
 
     let header = write_bytes("nds", &[0; 511]);
+
     assert_eq!(
         generate_hash_with_platform(header.path(), platform)
             .unwrap_err()
@@ -189,6 +192,7 @@ fn nds_rejects_truncated_headers_and_required_arm_data() {
     );
 
     let missing_arm = write_bytes("nds", &rom(512, 0x200, 1, 0x200, 0, 0));
+
     assert_eq!(
         generate_hash_with_platform(missing_arm.path(), platform)
             .unwrap_err()
@@ -227,6 +231,7 @@ fn nds_filename_hints_do_not_apply_to_generic_extensions() {
 
     for extension in ["bin", "rom"] {
         let generic = write_bytes(extension, &bytes);
+
         assert!(
             generate_hash(generic.path()).is_err(),
             ".{extension} must not select DS"

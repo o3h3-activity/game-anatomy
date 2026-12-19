@@ -73,6 +73,7 @@ fn identity_stops_at_64_mib_but_crc32_includes_the_tail() {
     check_reference(rom.path(), "5", expected);
 
     let info = game_info(rom.path()).unwrap();
+
     assert_eq!(info.identity_md5, expected);
     assert_eq!(info.file_crc32.as_deref(), Some("beb64e07"));
 }

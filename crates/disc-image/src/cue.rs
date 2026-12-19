@@ -247,6 +247,7 @@ impl Parser {
         let time = Msf::parse(time_text).ok_or_else(|| {
             Error::new(ErrorKind::Malformed, format!("bad INDEX time: {time_text}"))
         })?;
+
         let track = self
             .files
             .last_mut()
@@ -292,6 +293,7 @@ fn number_and_value<'a>(
             format!("{directive} requires a number and {value_name}"),
         )
     };
+
     let mut fields = ascii_text(rest, directive)?.split_whitespace();
     let number_text = fields.next().ok_or_else(missing)?;
     let number = number_text.parse().map_err(|_| {

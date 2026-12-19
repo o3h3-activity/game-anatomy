@@ -57,6 +57,7 @@ pub(crate) fn hash_snes(
     include_crc32: bool,
 ) -> Result<GameInfo, HashError> {
     let range = payload_range(file_size);
+
     if range.is_empty() {
         return Err(HashError::new(
             ErrorKind::MissingContent,
