@@ -83,11 +83,47 @@ class ApiTests(unittest.TestCase):
                     },
                 )
 
+    def test_wii_pathlike_hash_and_metadata(self):
+        wad = self.path.with_suffix(".wad")
+        image = bytearray(0x240)
+        image[4:8] = b"Is\0\0"
+        image[0x14:0x18] = (0x200).to_bytes(4, "big")
+
+        wad.write_bytes(image)
+
+        expected = {
+            "platform": "wii",
+            "serial": None,
+            "identity_md5": "bf619eac0cdf3f68d496ea9344137e8b",
+            "retroachievements_platform_id": 19,
+        }
+
+        for platform in (None, "wii"):
+            with self.subTest(platform=platform):
+                self.assertEqual(
+                    game_anatomy.generate_hash(wad, platform=platform),
+                    expected["identity_md5"],
+                )
+                self.assertEqual(game_anatomy.game_info(wad, platform=platform), expected)
+
     def test_supported_platforms_are_the_accepted_selectors(self):
         self.assertEqual(
             game_anatomy.SUPPORTED_PLATFORMS,
-            ("ps1", "ps2", "psp", "snes", "nes", "nds", "gba", "gbc", "gb",
-             "megadrive", "arcade", "n64"),
+            (
+                "ps1",
+                "ps2",
+                "psp",
+                "snes",
+                "nes",
+                "nds",
+                "gba",
+                "gbc",
+                "gb",
+                "megadrive",
+                "arcade",
+                "n64",
+                "wii",
+            ),
         )
 
     def test_errors_are_mapped_for_python_callers(self):

@@ -2,7 +2,7 @@
 //!
 //! Supports PlayStation, PlayStation 2, PlayStation Portable, Super Nintendo / Super
 //! Famicom, NES / Famicom, Nintendo DS, Game Boy Advance, Game Boy Color, Game Boy,
-//! Mega Drive / Genesis, Arcade, and Nintendo 64. The returned MD5 identifies
+//! Mega Drive / Genesis, Arcade, Nintendo 64, and Wii. The returned MD5 identifies
 //! platform-selected content or an arcade set name, not necessarily the whole input file.
 //!
 //! The command-line interface accepts one path and an optional `--platform` selector.
@@ -43,9 +43,11 @@
 //! byte, not the extension, to determine byte order. Arcade `.zip`/`.7z` hash
 //! the name of an existing set, not the archive's bytes, prefixed by the FBNeo
 //! subsystem folder the set lives in however its path is spelled. Arcade `.neo`
-//! hashes the ROM payload after the Geolith header. Optical formats
-//! deliberately claim no ambiguous filename extensions. Explicit selection overrides
-//! hints without auto-detection or fallback.
+//! hashes the ROM payload after the Geolith header. Wii supports raw disc images
+//! and WiiWare `.wad` files. Explicit Wii selection checks the named file itself,
+//! even if it is a `.m3u` playlist; automatic selection follows the first entry.
+//! Optical formats deliberately claim no ambiguous filename extensions. Explicit
+//! selection overrides hints without auto-detection or fallback.
 
 mod error;
 mod hash;

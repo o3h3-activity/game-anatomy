@@ -6,7 +6,7 @@ use iso9660::read_root;
 
 use crate::input::{open, resolve_playlists};
 use crate::media::{DiscSectors, TargetedIso};
-use crate::platforms::{arcade, n64, nds, nes, ps1, ps2, psp, snes};
+use crate::platforms::{arcade, n64, nds, nes, ps1, ps2, psp, snes, wii};
 use crate::selection::{FileSelection, detect_platform, hinted_platform, select_file};
 use crate::{ErrorKind, GameInfo, HashError, Platform, stream};
 
@@ -29,7 +29,8 @@ fn inspect(
             | Platform::GameBoyColor
             | Platform::GameBoy
             | Platform::Arcade
-            | Platform::Nintendo64,
+            | Platform::Nintendo64
+            | Platform::Wii,
         ) => Cow::Borrowed(input),
         _ => resolve_playlists(input)?,
     };
@@ -76,12 +77,37 @@ fn inspect(
             return nes::hash_nes(&mut file, size, header, include_metadata, standalone);
         }
         FileSelection::Snes => return snes::hash_snes(&mut file, size, include_metadata),
+
+        FileSelection::Wii(format) => {
+            // A shared ISO suffix keeps PlayStation precedence even when Wii
+            // magic is present in the system area.
+            if selected.is_none()
+                && input
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("iso"))
+            {
+                match inspect_optical(input, None, include_metadata) {
+                    Err(error) if error.kind() != ErrorKind::AmbiguousPlatform => {}
+                    result => return result,
+                }
+            }
+
+            return wii::hash_wii(&mut file, size, format);
+        }
+
         FileSelection::Optical => {}
     }
 
     // Disc containers own their selected track and may resolve another file via CUE.
     drop(file);
+    inspect_optical(input, platform, include_metadata)
+}
 
+fn inspect_optical(
+    input: &Path,
+    platform: Option<Platform>,
+    include_metadata: bool,
+) -> Result<GameInfo, HashError> {
     let mut disc = DiscSectors(DiscImage::open(input)?);
     let root = read_root(&mut disc)?.ok_or_else(|| {
         HashError::new(
@@ -109,7 +135,8 @@ fn inspect(
         | Platform::GameBoy
         | Platform::MegaDrive
         | Platform::Arcade
-        | Platform::Nintendo64 => unreachable!("non-optical selections are handled above"),
+        | Platform::Nintendo64
+        | Platform::Wii => unreachable!("non-optical selections are handled above"),
     };
 
     Ok(platform.info(identity_md5, serial))

@@ -53,6 +53,7 @@ platform_catalog! {
     MegaDrive => ("megadrive", "Mega Drive / Genesis", 1, ["md", "gen", "smd"]),
     Arcade => ("arcade", "Arcade", 27, ["zip", "7z", "neo"]),
     Nintendo64 => ("n64", "Nintendo 64", 2, ["z64", "v64", "n64", "ndd"]),
+    Wii => ("wii", "Wii", 19, ["wad"]),
 }
 
 impl Platform {
@@ -103,7 +104,7 @@ pub struct GameInfo {
     pub platform: Option<Platform>,
 
     /// Raw boot filename (PlayStation, PlayStation 2) or PSP `DISC_ID` text,
-    /// without normalization. `None` for cartridge platforms, Arcade, and IMG.
+    /// without normalization. `None` for Wii, cartridge platforms, Arcade, and IMG.
     pub serial: Option<String>,
 
     /// Lowercase, 32-character MD5 of the selected identity content.
@@ -160,6 +161,7 @@ mod tests {
             (Platform::MegaDrive, "megadrive", 1),
             (Platform::Arcade, "arcade", 27),
             (Platform::Nintendo64, "n64", 2),
+            (Platform::Wii, "wii", 19),
         ];
 
         assert_eq!(Platform::ALL.len(), expected.len());
@@ -169,6 +171,8 @@ mod tests {
             assert_eq!(platform.retroachievements_platform_id(), id);
             assert_eq!(slug.parse::<Platform>().unwrap(), platform);
         }
+
+        assert_eq!(Platform::Wii.display_name(), "Wii");
     }
 
     #[test]

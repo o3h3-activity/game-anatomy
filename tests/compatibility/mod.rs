@@ -14,6 +14,7 @@ mod ps1;
 mod ps2;
 mod psp;
 mod snes;
+mod wii;
 
 use std::path::Path;
 use std::process::Command;

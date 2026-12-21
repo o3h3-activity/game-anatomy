@@ -4,7 +4,8 @@ use std::path::Path;
 use crate::input::probe_magic;
 use crate::media::TargetedIso;
 use crate::platforms::nes::NesHeader;
-use crate::platforms::{mega_drive, ps1, ps2, psp, snes};
+use crate::platforms::wii::WiiFormat;
+use crate::platforms::{mega_drive, ps1, ps2, psp, snes, wii};
 use crate::{ErrorKind, HashError, Platform};
 
 pub(crate) enum FileSelection {
@@ -15,6 +16,7 @@ pub(crate) enum FileSelection {
     NintendoDs,
     Nes { header: Option<NesHeader> },
     Snes,
+    Wii(WiiFormat),
     Optical,
 }
 
@@ -33,7 +35,7 @@ pub(crate) fn hinted_platform(path: &Path) -> Option<Platform> {
 }
 
 /// Raw cartridges use the named bytes regardless of magic. N64 validates its
-/// own byte order. Other file hashers retain the existing PBP precedence.
+/// own byte order; selected Wii inputs require Wii magic before probing for PBP.
 pub(crate) fn select_file(
     path: &Path,
     selected: Option<Platform>,
@@ -57,6 +59,16 @@ pub(crate) fn select_file(
             | Platform::MegaDrive),
         ) => return Ok(FileSelection::RawCartridge(raw)),
         Some(Platform::Nintendo64) => return Ok(FileSelection::Nintendo64),
+        Some(Platform::Wii) => {
+            return wii::probe(file, size)?
+                .map(FileSelection::Wii)
+                .ok_or_else(|| {
+                    HashError::new(
+                        ErrorKind::UnsupportedMedia,
+                        "not a supported Wii disc or WAD",
+                    )
+                });
+        }
         Some(Platform::Arcade) => unreachable!("Arcade selects by path before opening the file"),
         Some(Platform::NintendoDs) => Some(FileSelection::NintendoDs),
         Some(Platform::SuperNintendo) => Some(FileSelection::Snes),
@@ -96,6 +108,10 @@ pub(crate) fn select_file(
         0x80371240 | 0x37804012 | 0x40123780
     ) {
         return Ok(FileSelection::Nintendo64);
+    }
+
+    if let Some(format) = wii::probe(file, size)? {
+        return Ok(FileSelection::Wii(format));
     }
 
     // Sega CD's SEGADISCSYSTEM volume header can precede a Genesis ROM header.
