@@ -676,13 +676,7 @@ fn public_path_selection_and_playlist_precedence() {
     );
 
     let playlist = tree.file("discs.m3u", b"#EXTM3U\nfirst.bin\nsecond.bin\n");
-    assert_eq!(generate_hash(&playlist).unwrap(), STORED_MD5);
-    assert_eq!(
-        generate_hash_with_platform(&playlist, Platform::Wii)
-            .unwrap_err()
-            .kind(),
-        ErrorKind::UnsupportedMedia
-    );
+    check_wii(&playlist, STORED_MD5);
 }
 
 #[test]

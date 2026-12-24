@@ -23,17 +23,7 @@ fn inspect(
     include_metadata: bool,
     platform: Option<Platform>,
 ) -> Result<GameInfo, HashError> {
-    let input = match platform {
-        Some(
-            Platform::GameBoyAdvance
-            | Platform::GameBoyColor
-            | Platform::GameBoy
-            | Platform::Arcade
-            | Platform::Nintendo64
-            | Platform::Wii,
-        ) => Cow::Borrowed(input),
-        _ => resolve_playlists(input)?,
-    };
+    let input = resolve_playlists(input)?;
 
     // A standalone input is a regular file named directly, not a playlist entry.
     let named_directly = matches!(input, Cow::Borrowed(_));

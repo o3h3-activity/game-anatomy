@@ -31,12 +31,15 @@
 //! hash of at most 64 MiB before content detection. They report an unknown platform.
 //! Explicit platform selection bypasses this IMG fallback.
 //!
+//! Both automatic and explicit selection follow the first entry of an `.m3u`
+//! playlist, resolving relative paths from each playlist's directory. An explicit
+//! platform applies to the resolved file, regardless of its filename hints.
+//!
 //! [`generate_hash`] and [`game_info`] use media contents or console-specific
 //! filename hints. Game Boy Advance `.gba`, Game Boy Color `.gbc`, and Game Boy `.gb`
 //! select distinct platforms but all hash the unmodified first 64 MiB (or the whole
-//! file if smaller), even if the bytes start with PSP's PBP signature. With an
-//! explicit Game Boy family selector, an `.m3u` file is hashed as-is; automatic
-//! selection follows its first entry instead. Nintendo DS `.nds`, NES `.nes`/`.fds`, and SNES
+//! file if smaller), even if the bytes start with PSP's PBP signature.
+//! Nintendo DS `.nds`, NES `.nes`/`.fds`, and SNES
 //! `.bs`/`.fig`/`.sfc`/`.smc`/`.swc` select their respective hashers.
 //! Mega Drive / Genesis `.md`/`.gen`/`.smd` hash raw bytes; `.bin` alone does not
 //! select a platform. Nintendo 64 `.z64`/`.v64`/`.n64`/`.ndd` use the ROM's first

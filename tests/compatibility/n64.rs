@@ -1,10 +1,10 @@
 use super::check_reference;
-use crate::common::write_bytes;
+use crate::common::{TempTree, write_bytes};
 use game_anatomy::{
     ErrorKind, GameInfo, Platform, game_info, generate_hash, generate_hash_with_platform,
 };
 
-// The 64-byte cartridge and disk headers in rcheevos test/rhash/test_hash_rom.c.
+// The 64-byte cartridge and disk headers in rcheevos test/hash/test_rc_hash_rom.c.
 const Z64: &str = concat!(
     "803712400000000f8024600000001444635a2bff8b0223260000000000000000",
     "5355504552204d4152494f203634202020202020000000000000004e534d4500",
@@ -47,6 +47,18 @@ fn upstream_n64_headers_select_byte_order_independently_of_filename() {
             }
         );
     }
+}
+
+#[test]
+fn explicit_n64_selection_normalizes_the_first_playlist_entry() {
+    let tree = TempTree::new();
+    tree.file("first.v64", &hex::decode(V64).unwrap());
+    let playlist = tree.file("cartridges.m3u", b"first.v64\nmissing.n64\n");
+    check_reference(&playlist, "2", CART_MD5);
+    assert_eq!(
+        generate_hash_with_platform(&playlist, Platform::Nintendo64).unwrap(),
+        CART_MD5
+    );
 }
 
 #[test]

@@ -1,11 +1,9 @@
-use super::{check_image, ps1, ps2, psp};
+use super::{check_image, check_reference, check_reference_rejects, ps1, ps2, psp};
 use crate::common::{write_bytes, write_iso};
 use game_anatomy::{game_info, generate_hash};
 
 #[test]
 fn first_disc_supplies_hash_platform_and_serial() {
-    let reference = std::env::var_os("RCHEEVOS_REFERENCE");
-
     for mut case in [
         ps1::cases().remove(0),
         ps2::cases().remove(0),
@@ -28,7 +26,11 @@ fn first_disc_supplies_hash_platform_and_serial() {
                 .as_bytes(),
             );
 
-            check_image(&case, extension, playlist.path(), reference.as_deref());
+            check_image(&case, extension, playlist.path());
+            // The stock ISO iterator includes PS2 and PSP but not PS1.
+            if case.console_id != 12 {
+                check_reference(playlist.path(), "0", case.expected);
+            }
             assert_eq!(generate_hash(playlist.path()).unwrap(), case.expected);
         }
     }
@@ -36,7 +38,6 @@ fn first_disc_supplies_hash_platform_and_serial() {
 
 #[test]
 fn nested_playlists_and_cue_paths_are_relative_to_each_container() {
-    let reference = std::env::var_os("RCHEEVOS_REFERENCE");
     let mut case = ps2::cases().remove(0);
     let iso = write_iso(std::mem::take(&mut case.files));
 
@@ -51,12 +52,11 @@ fn nested_playlists_and_cue_paths_are_relative_to_each_container() {
 
     let inner = write_bytes("m3u", cue.path().file_name().unwrap().as_encoded_bytes());
     let outer = write_bytes("m3u", inner.path().file_name().unwrap().as_encoded_bytes());
-    check_image(&case, "nested M3U/CUE", outer.path(), reference.as_deref());
+    check_image(&case, "nested M3U/CUE", outer.path());
 }
 
 #[test]
 fn empty_or_missing_first_disc_does_not_fall_through() {
-    let reference = std::env::var_os("RCHEEVOS_REFERENCE");
     let mut case = ps2::cases().remove(0);
     let iso = write_iso(std::mem::take(&mut case.files));
 
@@ -77,16 +77,7 @@ fn empty_or_missing_first_disc_does_not_fall_through() {
     for contents in contents {
         let playlist = write_bytes("m3u", contents.as_bytes());
 
-        if let Some(reference) = &reference {
-            let output = std::process::Command::new(reference)
-                .arg(case.console_id.to_string())
-                .arg(playlist.path())
-                .output()
-                .unwrap();
-
-            assert_eq!(output.status.code(), Some(1));
-            assert!(output.stdout.is_empty());
-        }
+        check_reference_rejects(playlist.path(), &case.console_id.to_string());
 
         assert!(game_info(playlist.path()).is_err());
         assert!(generate_hash(playlist.path()).is_err());

@@ -47,8 +47,6 @@ fn psp_known_hashes_and_boot_selection() {
 
 #[test]
 fn missing_boot_targets_are_not_replaced_by_decoys() {
-    let reference = std::env::var_os("RCHEEVOS_REFERENCE");
-
     let cases = [
         (
             "PS2 missing BOOT2 target",
@@ -72,24 +70,7 @@ fn missing_boot_targets_are_not_replaced_by_decoys() {
     for (name, console_id, files) in cases {
         let iso = write_iso(files);
 
-        if let Some(reference) = &reference {
-            let result = Command::new(reference)
-                .arg(console_id.to_string())
-                .arg(iso.path())
-                .output()
-                .expect("run pinned rcheevos reference driver");
-
-            assert_eq!(
-                result.status.code(),
-                Some(1),
-                "{name}: reference must reject"
-            );
-
-            assert!(
-                result.stdout.is_empty(),
-                "{name}: reference must emit no hash"
-            );
-        }
+        check_reference_rejects(iso.path(), &console_id.to_string());
 
         assert!(game_info(iso.path()).is_err(), "{name}: must reject");
     }
@@ -120,18 +101,29 @@ fn check_reference(path: &Path, console_id: &str, expected: &str) {
     }
 }
 
-fn check_cases(cases: Vec<Case>) {
-    let reference = std::env::var_os("RCHEEVOS_REFERENCE");
+fn check_reference_rejects(path: &Path, console_id: &str) {
+    if let Some(reference) = std::env::var_os("RCHEEVOS_REFERENCE") {
+        let result = Command::new(reference)
+            .arg(console_id)
+            .arg(path)
+            .output()
+            .expect("run pinned rcheevos reference");
 
+        assert_eq!(result.status.code(), Some(1), "{}", path.display());
+        assert!(result.stdout.is_empty(), "{}", path.display());
+    }
+}
+
+fn check_cases(cases: Vec<Case>) {
     for mut case in cases {
         let iso = write_iso(std::mem::take(&mut case.files));
-        check_image(&case, "ISO", iso.path(), reference.as_deref());
+        check_image(&case, "ISO", iso.path());
 
         if case.console_id != 41 {
             let cooked = std::fs::read(iso.path()).expect("read cooked fixture");
 
             for mode in [1, 2] {
-                check_cd_layouts(&case, &cooked, mode, reference.as_deref());
+                check_cd_layouts(&case, &cooked, mode);
             }
         }
 
@@ -139,42 +131,9 @@ fn check_cases(cases: Vec<Case>) {
     }
 }
 
-fn check_image(case: &Case, layout: &str, image: &Path, reference: Option<&std::ffi::OsStr>) {
+fn check_image(case: &Case, layout: &str, image: &Path) {
     let context = format!("{} / {layout}", case.name);
-
-    if let Some(reference) = reference {
-        // Upstream's explicit PSP hasher bypasses playlist resolution; its
-        // auto-detection iterator resolves M3U before selecting the PSP hasher.
-        let console_id = if case.console_id == 41
-            && image
-                .extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("m3u"))
-        {
-            0
-        } else {
-            case.console_id
-        };
-
-        let result = Command::new(reference)
-            .arg(console_id.to_string())
-            .arg(image)
-            .output()
-            .expect("run pinned rcheevos reference driver");
-
-        assert!(
-            result.status.success(),
-            "{context}: reference failed: {}",
-            String::from_utf8_lossy(&result.stderr)
-        );
-
-        assert_eq!(
-            String::from_utf8(result.stdout)
-                .expect("reference hash is UTF-8")
-                .trim(),
-            case.expected,
-            "{context}: pinned reference vs known hash"
-        );
-    }
+    check_reference(image, &case.console_id.to_string(), case.expected);
 
     let info = game_info(image).unwrap_or_else(|error| panic!("{context}: {error}"));
     assert_eq!(info.identity_md5, case.expected, "{context}: known hash");
@@ -222,10 +181,10 @@ fn msf(frames: usize) -> String {
     )
 }
 
-fn check_cd_layouts(case: &Case, cooked: &[u8], mode: u8, reference: Option<&std::ffi::OsStr>) {
+fn check_cd_layouts(case: &Case, cooked: &[u8], mode: u8) {
     let raw = raw_sectors(cooked, mode);
     let bin = write_bytes("bin", &raw);
-    check_image(case, &format!("MODE{mode}/2352 BIN"), bin.path(), reference);
+    check_image(case, &format!("MODE{mode}/2352 BIN"), bin.path());
 
     // Track 1 contains data; the following audio track has both a stored
     // INDEX 00 pregap and program area. Neither contributes to the hash.
@@ -249,7 +208,6 @@ fn check_cd_layouts(case: &Case, cooked: &[u8], mode: u8, reference: Option<&std
         case,
         &format!("MODE{mode} shared-file mixed-mode CUE"),
         cue.path(),
-        reference,
     );
 
     // Separate FILE offsets reset to zero. A second data track is deliberately
@@ -280,6 +238,5 @@ fn check_cd_layouts(case: &Case, cooked: &[u8], mode: u8, reference: Option<&std
         case,
         &format!("MODE{mode} separate-file multi-track CUE"),
         cue.path(),
-        reference,
     );
 }

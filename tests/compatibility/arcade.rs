@@ -43,7 +43,7 @@ fn archives_need_only_the_romset_name() {
 fn fbneo_subsystems_use_the_exact_immediate_folder_in_lowercase() {
     let tree = TempTree::new();
 
-    // Upstream test_hash_rom.c's arcade vectors, including the short aliases.
+    // Upstream test_rc_hash_rom.c's arcade vectors, including the short aliases.
     for (subsystem, expected) in [
         ("CHF", "6ef57f16562ea0c7f49d93853b313e32"),
         ("channelf", "7b6506637a0cc79bd1d24a43a34fa3b9"),
@@ -86,7 +86,7 @@ fn set_location_not_path_spelling_selects_the_subsystem() {
         tree.file(name, b"");
     }
 
-    // Selected Arcade hashes a playlist's own name instead of following it.
+    // The selected set name and subsystem come from the first playlist entry.
     tree.file("NES/game.m3u", b"Game.v1.7z\n");
 
     for (spelling, location, expected) in [
@@ -131,7 +131,7 @@ fn set_location_not_path_spelling_selects_the_subsystem() {
         (
             "NES/game.m3u",
             "NES/game.m3u",
-            "9b7aad36b365712fc93728088de4c209",
+            "811f7bab8c5ae7f2249307b6618bbe67",
         ),
     ] {
         // rcheevos sees the normalized path an emulator passes.

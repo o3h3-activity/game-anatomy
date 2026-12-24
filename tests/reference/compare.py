@@ -11,8 +11,8 @@ import subprocess
 import tarfile
 import urllib.request
 
-REVISION = "1433173220a7eaede6a9ed7a18e94117be1821e0"
-ARCHIVE_SHA256 = "da635153d2dab228f3a3ef672bae56a7a6e5f57f1aacd420133521c5d3768cec"
+REVISION = "5af87f64e4ed649d6dca2bd7a51caf79b379a0da"
+ARCHIVE_SHA256 = "d0f479a1908662dd1ddc888bf076466dfe1ac390305e3d6212f27908b5295869"
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / "target" / "rcheevos-reference"
 
@@ -61,9 +61,10 @@ def build_reference():
             "-DRC_HASH_NO_ENCRYPTED", "-DRC_HASH_NO_ZIP",
             "-I", str(source / "include"),
             str(ROOT / "tests" / "reference" / "hash.c"),
-            str(source / "src" / "rc_compat.c"),
-            *(str(source / "src" / "rhash" / name) for name in (
-                "hash.c", "hash_disc.c", "hash_rom.c", "cdreader.c", "md5.c",
+            str(source / "src" / "util" / "rc_compat.c"),
+            str(source / "src" / "util" / "md5.c"),
+            *(str(source / "src" / "hash" / name) for name in (
+                "rc_hash.c", "rc_hash_disc.c", "rc_hash_rom.c", "rc_cdreader.c",
             )),
             "-o", str(binary),
         ],

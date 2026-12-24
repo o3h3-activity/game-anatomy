@@ -1,7 +1,7 @@
-use super::check_reference;
-use crate::common::write_bytes;
+use super::{check_reference, check_reference_rejects};
+use crate::common::{TempTree, write_bytes};
 use game_anatomy::{
-    GameInfo, Platform, game_info, game_info_with_platform, generate_hash,
+    ErrorKind, GameInfo, Platform, game_info, game_info_with_platform, generate_hash,
     generate_hash_with_platform,
 };
 
@@ -104,21 +104,30 @@ fn handheld_selection_hashes_pbp_magic_as_rom_bytes() {
 }
 
 #[test]
-fn explicit_handheld_selection_hashes_playlist_bytes_without_opening_entries() {
-    let playlist = write_bytes("m3u", b"missing.gb\n");
-    let expected = "e3767f3312b278091a71e2e284f882e9";
+fn explicit_handheld_selection_hashes_the_first_entry_with_the_requested_platform() {
+    let tree = TempTree::new();
+    let rom = tree.file("first.nes", b"abc");
+    let playlist = tree.file("games.m3u", b"first.nes\nmissing.gb\n");
+    let missing = tree.file("missing.m3u", b"missing.gb\nfirst.nes\n");
 
     for (platform, _) in HANDHELDS {
         let id = platform.retroachievements_platform_id().to_string();
-        check_reference(playlist.path(), &id, expected);
-        let info = game_info_with_platform(playlist.path(), platform).unwrap();
-
-        assert_eq!(info.platform, Some(platform));
-        assert_eq!(info.identity_md5, expected);
-        assert_eq!(info.file_crc32.as_deref(), Some("8b6d05d8"));
+        let expected = game_info_with_platform(&rom, platform).unwrap();
+        check_reference(&playlist, &id, &expected.identity_md5);
         assert_eq!(
-            generate_hash_with_platform(playlist.path(), platform).unwrap(),
+            game_info_with_platform(&playlist, platform).unwrap(),
             expected
+        );
+        assert_eq!(
+            generate_hash_with_platform(&playlist, platform).unwrap(),
+            expected.identity_md5
+        );
+        check_reference_rejects(&missing, &id);
+        assert_eq!(
+            game_info_with_platform(&missing, platform)
+                .unwrap_err()
+                .kind(),
+            ErrorKind::Io
         );
     }
 }
