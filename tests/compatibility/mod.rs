@@ -4,6 +4,7 @@
 
 mod arcade;
 mod game_boy;
+mod gamecube;
 mod img;
 mod mega_drive;
 mod n64;

@@ -6,7 +6,7 @@ use iso9660::read_root;
 
 use crate::input::{open, resolve_playlists};
 use crate::media::{DiscSectors, TargetedIso};
-use crate::platforms::{arcade, n64, nds, nes, ps1, ps2, psp, snes, wii};
+use crate::platforms::{arcade, gamecube_wii, n64, nds, nes, ps1, ps2, psp, snes};
 use crate::selection::{FileSelection, detect_platform, hinted_platform, select_file};
 use crate::{ErrorKind, GameInfo, HashError, Platform, stream};
 
@@ -68,9 +68,9 @@ fn inspect(
         }
         FileSelection::Snes => return snes::hash_snes(&mut file, size, include_metadata),
 
-        FileSelection::Wii(format) => {
-            // A shared ISO suffix keeps PlayStation precedence even when Wii
-            // magic is present in the system area.
+        FileSelection::Nintendo(format) => {
+            // A shared ISO suffix keeps PlayStation precedence even when
+            // GameCube or Wii magic is present in the system area.
             if selected.is_none()
                 && input
                     .extension()
@@ -82,7 +82,7 @@ fn inspect(
                 }
             }
 
-            return wii::hash_wii(&mut file, size, format);
+            return gamecube_wii::hash(&mut file, size, format);
         }
 
         FileSelection::Optical => {}
@@ -126,7 +126,8 @@ fn inspect_optical(
         | Platform::MegaDrive
         | Platform::Arcade
         | Platform::Nintendo64
-        | Platform::Wii => unreachable!("non-optical selections are handled above"),
+        | Platform::Wii
+        | Platform::GameCube => unreachable!("non-ISO 9660 selections are handled above"),
     };
 
     Ok(platform.info(identity_md5, serial))

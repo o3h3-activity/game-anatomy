@@ -45,9 +45,9 @@ info = game_info("game.iso", platform="ps2")
 
 ## Platforms compatibility TODO
 
-9,071 of 12,339 games with achievements are supported:
+9,327 of 12,339 games with achievements are supported:
 ```text
-██████████████▊░░░░░ 73.5%
+███████████████▏░░░░ 75.6%
 ```
 
 | TODO | Platform (RA ID) | Games with achievements |
@@ -65,7 +65,7 @@ info = game_info("game.iso", platform="ps2")
 | [x] | Game Boy Color (6) | [431](https://retroachievements.org/system/6-game-boy-color/games) |
 | [x] | PlayStation Portable (41) | [370](https://retroachievements.org/system/41-psp/games) |
 | [x] | Wii (19) | [310](https://retroachievements.org/system/19-wii/games) |
-| [ ] | GameCube (16) | [256](https://retroachievements.org/system/16-gamecube/games) |
+| [x] | GameCube (16) | [256](https://retroachievements.org/system/16-gamecube/games) |
 | [ ] | Atari 2600 (25) | [212](https://retroachievements.org/system/25-atari-2600/games) |
 | [ ] | Sega Saturn (39) | [187](https://retroachievements.org/system/39-saturn/games) |
 | [ ] | Master System (11) | [185](https://retroachievements.org/system/11-master-system/games) |

@@ -47,7 +47,7 @@ fn usage() -> String {
          Auto-selects supported media from contents or filename hints: Game Boy family \
          .gba/.gbc/.gb, Nintendo DS .nds, NES .nes/.fds, SNES .bs/.fig/.sfc/.smc/.swc,\n\
          Mega Drive / Genesis .md/.gen/.smd, Nintendo 64 .z64/.v64/.n64/.ndd, Arcade .zip/.7z/.neo,\n\
-         and Wii raw disc images and WiiWare .wad files.\n\
+         raw GameCube and Wii disc images, and WiiWare .wad files.\n\
          Both automatic selection and --platform follow the first entry of an .m3u playlist.\n\
          Unselected .img files hash their unmodified prefix, up to 64 MiB, without console \
          detection.\n\

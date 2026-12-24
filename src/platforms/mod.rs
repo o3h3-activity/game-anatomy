@@ -1,4 +1,5 @@
 pub(crate) mod arcade;
+pub(crate) mod gamecube_wii;
 pub(crate) mod mega_drive;
 pub(crate) mod n64;
 pub(crate) mod nds;
@@ -8,4 +9,3 @@ pub(crate) mod ps1;
 pub(crate) mod ps2;
 pub(crate) mod psp;
 pub(crate) mod snes;
-pub(crate) mod wii;

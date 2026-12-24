@@ -6,7 +6,7 @@ use game_anatomy::{
 };
 use md5::{Digest, Md5};
 
-use super::{check_reference, ps2};
+use super::{check_reference, check_reference_rejects, gamecube::MAGIC as GAMECUBE_MAGIC, ps2};
 use crate::common::{IsoFile, TempFixture, TempTree, file_md5, write_bytes, write_iso};
 
 const MAGIC: &[u8; 4] = b"\x5d\x1c\x9e\xa3";
@@ -298,7 +298,7 @@ fn update_only_disc_and_conflicting_signatures() {
 
     disc.overwrite(GROUPS as u64, &[0; 4]);
     assert_wii_error(disc.path(), ErrorKind::MissingContent);
-    check_reference_rejects(disc.path());
+    check_reference_rejects(disc.path(), "19");
 }
 
 fn zeroes(md5: &mut Md5, count: usize) {
@@ -526,19 +526,6 @@ fn assert_wii_error(path: &Path, kind: ErrorKind) {
     }
 }
 
-fn check_reference_rejects(path: &Path) {
-    if let Some(reference) = std::env::var_os("RCHEEVOS_REFERENCE") {
-        let output = Command::new(reference)
-            .arg("19")
-            .arg(path)
-            .output()
-            .unwrap();
-
-        assert_eq!(output.status.code(), Some(1));
-        assert!(output.stdout.is_empty());
-    }
-}
-
 #[test]
 fn wrong_signatures_are_unsupported() {
     for (extension, offset, magic) in [
@@ -552,7 +539,7 @@ fn wrong_signatures_are_unsupported() {
         let error = generate_hash_with_platform(fixture.path(), Platform::Wii).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::UnsupportedMedia);
         assert_eq!(error.to_string(), "not a supported Wii disc or WAD");
-        check_reference_rejects(fixture.path());
+        check_reference_rejects(fixture.path(), "19");
     }
 
     let not_wad = write_bytes("wad", b"\0PBP\0\0\0\0");
@@ -696,16 +683,21 @@ fn playstation_iso_evidence_takes_precedence_over_wii_magic() {
         ErrorKind::TruncatedContent
     );
 
+    iso.overwrite(0x1c, GAMECUBE_MAGIC);
+    assert_eq!(game_info(iso.path()).unwrap(), expected);
+
     let mut files = ps2::cases().into_iter().next().unwrap().files;
     let mut exe = vec![0; 2048];
     exe[..8].copy_from_slice(b"PS-X EXE");
     files.push(IsoFile::new("PSX.EXE", exe));
     let ambiguous = write_iso(files);
-    ambiguous.overwrite(0x18, MAGIC);
-    assert_eq!(
-        generate_hash(ambiguous.path()).unwrap_err().kind(),
-        ErrorKind::AmbiguousPlatform
-    );
+    for (offset, magic) in [(0x18, MAGIC), (0x1c, GAMECUBE_MAGIC)] {
+        ambiguous.overwrite(offset, magic);
+        assert_eq!(
+            generate_hash(ambiguous.path()).unwrap_err().kind(),
+            ErrorKind::AmbiguousPlatform
+        );
+    }
 }
 
 #[test]

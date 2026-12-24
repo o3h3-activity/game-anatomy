@@ -10,56 +10,83 @@ const CLUSTER_BYTES: u64 = 0x8000;
 const PAYLOAD_BYTES: u64 = 0x7c00;
 const BUFFER_BYTES: usize = 64 * 1024;
 
-pub(crate) enum WiiFormat {
-    Disc,
-    Wad,
+pub(crate) enum NintendoFormat {
+    GameCubeDisc,
+    WiiDisc,
+    WiiWad,
 }
 
-pub(crate) fn probe(file: &mut File, size: u64) -> Result<Option<WiiFormat>, HashError> {
-    let mut header = [0; 0x1c];
-    let length = size.min(header.len() as u64) as usize;
-    let header = &mut header[..length];
+pub(crate) fn probe(
+    file: &mut File,
+    size: u64,
+    selected: Option<Platform>,
+) -> Result<Option<NintendoFormat>, HashError> {
+    let (min_size, max_size, label) = match selected {
+        Some(Platform::GameCube) => (0x20, 0x20, "GameCube signature"),
+        Some(Platform::Wii) => (8, 0x1c, "Wii signature"),
+        None => (8, 0x20, "Nintendo signature"),
+        _ => unreachable!("only GameCube and Wii use Nintendo disc signatures"),
+    };
 
-    if header.len() < 8 {
+    if size < min_size {
         return Ok(None);
     }
 
-    let label = "Wii signature";
+    let mut header = [0; 0x20];
+    let header = &mut header[..size.min(max_size) as usize];
     seek(file, 0, label)?;
     read(file, header, label)?;
 
-    Ok(if header.get(0x18..0x1c) == Some(b"\x5d\x1c\x9e\xa3") {
-        Some(WiiFormat::Disc)
-    } else if &header[4..8] == b"Is\0\0" {
-        Some(WiiFormat::Wad)
-    } else {
-        None
-    })
-}
-
-pub(crate) fn hash_wii(
-    file: &mut File,
-    size: u64,
-    format: WiiFormat,
-) -> Result<GameInfo, HashError> {
-    let mut hash = WiiHasher::new(file, size);
-
-    match format {
-        WiiFormat::Disc => hash.disc()?,
-        WiiFormat::Wad => hash.wad()?,
+    if selected != Some(Platform::Wii) && header.get(0x1c..0x20) == Some(b"\xc2\x33\x9f\x3d") {
+        return Ok(Some(NintendoFormat::GameCubeDisc));
     }
 
-    Ok(Platform::Wii.info(hex::encode(hash.md5.finalize()), None))
+    if selected != Some(Platform::GameCube) {
+        if header.get(0x18..0x1c) == Some(b"\x5d\x1c\x9e\xa3") {
+            return Ok(Some(NintendoFormat::WiiDisc));
+        }
+
+        if &header[4..8] == b"Is\0\0" {
+            return Ok(Some(NintendoFormat::WiiWad));
+        }
+    }
+
+    Ok(None)
 }
 
-struct WiiHasher<R> {
+pub(crate) fn hash(
+    file: &mut File,
+    size: u64,
+    format: NintendoFormat,
+) -> Result<GameInfo, HashError> {
+    let mut hash = NintendoHasher::new(file, size);
+
+    let platform = match format {
+        NintendoFormat::GameCubeDisc => {
+            hash.nintendo_disc_partition(0, 0)?;
+            Platform::GameCube
+        }
+        NintendoFormat::WiiDisc => {
+            hash.disc()?;
+            Platform::Wii
+        }
+        NintendoFormat::WiiWad => {
+            hash.wad()?;
+            Platform::Wii
+        }
+    };
+
+    Ok(platform.info(hex::encode(hash.md5.finalize()), None))
+}
+
+struct NintendoHasher<R> {
     reader: R,
     size: u64,
     md5: Md5,
     buffer: [u8; BUFFER_BYTES],
 }
 
-impl<R: Read + Seek> WiiHasher<R> {
+impl<R: Read + Seek> NintendoHasher<R> {
     fn new(reader: R, size: u64) -> Self {
         Self {
             reader,
@@ -293,91 +320,4 @@ fn read(reader: &mut impl Read, bytes: &mut [u8], label: &str) -> Result<(), Has
     reader
         .read_exact(bytes)
         .map_err(|error| HashError::io(format!("cannot read {label}"), error))
-}
-
-#[cfg(test)]
-mod tests {
-    use std::io::Cursor;
-
-    use super::*;
-
-    // Derived from rcheevos test/rhash/data.c (fill_image, generate_gamecube_iso).
-    //
-    // MIT License
-    // Copyright (c) 2018 RetroAchievements.org
-    //
-    // Permission is hereby granted, free of charge, to any person obtaining a copy
-    // of this software and associated documentation files (the "Software"), to deal
-    // in the Software without restriction, including without limitation the rights
-    // to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-    // copies of the Software, and to permit persons to whom the Software is
-    // furnished to do so, subject to the following conditions:
-    //
-    // The above copyright notice and this permission notice shall be included in all
-    // copies or substantial portions of the Software.
-    //
-    // THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-    // IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-    // FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-    // AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-    // LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-    // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-    // SOFTWARE.
-    fn gamecube_fixture_prefix() -> [u8; 0x4200] {
-        let mut image = [0; 0x4200];
-        let size = 32u32 * 1024 * 1024;
-        let mut remaining = size as usize;
-        let mut seed = size ^ (size >> 8) ^ ((size - 1).wrapping_mul(25387));
-        let mut pos = 0;
-
-        while pos < image.len() {
-            let byte = (seed >> 16) as u8;
-            let (count, value) = match seed as u8 {
-                0 => (
-                    (((seed >> 8) as usize & 0x3f) & !(remaining & 0xf)).max(1),
-                    0,
-                ),
-                1 => (((seed >> 8) as usize & 7) + 1, byte),
-                n @ 2..=7 => (
-                    ((seed >> 8) as usize & 3) + 1,
-                    byte ^ [0xff, 0xa5, 0xc3, 0x96, 0x78, 0x78][usize::from(n - 2)],
-                ),
-                _ => (1, ((seed >> 8) ^ (seed >> 16)) as u8),
-            };
-
-            let end = (pos + count).min(image.len());
-            image[pos..end].fill(value);
-            pos = end;
-            remaining -= count;
-            seed = seed.wrapping_mul(0x41c64e6d).wrapping_add(12345) & 0x7fff_ffff;
-        }
-
-        image[0x1c..0x20].copy_from_slice(b"\xc2\x33\x9f\x3d");
-        let mut put = |offset: usize, value: u32| {
-            image[offset..offset + 4].copy_from_slice(&value.to_be_bytes());
-        };
-
-        put(0x2454, 0xff);
-        put(0x2458, 0xff);
-        put(0x420, 0x3000);
-
-        for index in 0..18 {
-            put(0x3000 + index * 4, 0x3100 + 0x100 * index as u32);
-            put(0x3090 + index * 4, if index % 2 == 0 { 0xff } else { 0 });
-        }
-
-        image
-    }
-
-    #[test]
-    fn shared_nintendo_partition_matches_upstream_gamecube_vector() {
-        let image = gamecube_fixture_prefix();
-        let mut hash = WiiHasher::new(Cursor::new(&image), image.len() as u64);
-        hash.nintendo_disc_partition(0, 0).unwrap();
-
-        assert_eq!(
-            hex::encode(hash.md5.finalize()),
-            "c7803b704fa43d22d8f6e55f4789cb45"
-        );
-    }
 }

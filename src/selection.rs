@@ -3,9 +3,9 @@ use std::path::Path;
 
 use crate::input::probe_magic;
 use crate::media::TargetedIso;
+use crate::platforms::gamecube_wii::NintendoFormat;
 use crate::platforms::nes::NesHeader;
-use crate::platforms::wii::WiiFormat;
-use crate::platforms::{mega_drive, ps1, ps2, psp, snes, wii};
+use crate::platforms::{gamecube_wii, mega_drive, ps1, ps2, psp, snes};
 use crate::{ErrorKind, HashError, Platform};
 
 pub(crate) enum FileSelection {
@@ -16,7 +16,7 @@ pub(crate) enum FileSelection {
     NintendoDs,
     Nes { header: Option<NesHeader> },
     Snes,
-    Wii(WiiFormat),
+    Nintendo(NintendoFormat),
     Optical,
 }
 
@@ -35,7 +35,8 @@ pub(crate) fn hinted_platform(path: &Path) -> Option<Platform> {
 }
 
 /// Raw cartridges use the named bytes regardless of magic. N64 validates its
-/// own byte order; selected Wii inputs require Wii magic before probing for PBP.
+/// own byte order; selected GameCube and Wii inputs check their own signatures
+/// before probing for PBP.
 pub(crate) fn select_file(
     path: &Path,
     selected: Option<Platform>,
@@ -59,14 +60,17 @@ pub(crate) fn select_file(
             | Platform::MegaDrive),
         ) => return Ok(FileSelection::RawCartridge(raw)),
         Some(Platform::Nintendo64) => return Ok(FileSelection::Nintendo64),
-        Some(Platform::Wii) => {
-            return wii::probe(file, size)?
-                .map(FileSelection::Wii)
+        Some(platform @ (Platform::GameCube | Platform::Wii)) => {
+            return gamecube_wii::probe(file, size, selected)?
+                .map(FileSelection::Nintendo)
                 .ok_or_else(|| {
-                    HashError::new(
-                        ErrorKind::UnsupportedMedia,
-                        "not a supported Wii disc or WAD",
-                    )
+                    let message = if platform == Platform::GameCube {
+                        "not a GameCube disc"
+                    } else {
+                        "not a supported Wii disc or WAD"
+                    };
+
+                    HashError::new(ErrorKind::UnsupportedMedia, message)
                 });
         }
         Some(Platform::Arcade) => unreachable!("Arcade selects by path before opening the file"),
@@ -110,8 +114,8 @@ pub(crate) fn select_file(
         return Ok(FileSelection::Nintendo64);
     }
 
-    if let Some(format) = wii::probe(file, size)? {
-        return Ok(FileSelection::Wii(format));
+    if let Some(format) = gamecube_wii::probe(file, size, None)? {
+        return Ok(FileSelection::Nintendo(format));
     }
 
     // Sega CD's SEGADISCSYSTEM volume header can precede a Genesis ROM header.

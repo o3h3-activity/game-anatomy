@@ -106,6 +106,40 @@ class ApiTests(unittest.TestCase):
                 )
                 self.assertEqual(game_anatomy.game_info(wad, platform=platform), expected)
 
+    def test_gamecube_pathlike_hash_and_metadata(self):
+        disc = self.path.with_name("ゲームキューブ.iso")
+        image = bytearray(0x3104)
+        image[0x1C:0x20] = b"\xC2\x33\x9F\x3D"
+        image[0x420:0x424] = (0x3000).to_bytes(4, "big")
+        image[0x3000:0x3004] = (0x3100).to_bytes(4, "big")
+        image[0x3090:0x3094] = (4).to_bytes(4, "big")
+        image[0x3100:0x3104] = b"CODE"
+        disc.write_bytes(image)
+
+        expected = {
+            "platform": "gamecube",
+            "serial": None,
+            "identity_md5": hashlib.md5(image[:0x2460] + b"CODE").hexdigest(),
+            "retroachievements_platform_id": 16,
+        }
+
+        playlist = disc.with_suffix(".m3u")
+        playlist.write_text(f"{disc.name}\nmissing.iso\n", encoding="utf-8")
+        for path in (disc, playlist):
+            for platform in (None, "gamecube"):
+                with self.subTest(path=path, platform=platform):
+                    self.assertEqual(
+                        game_anatomy.generate_hash(path, platform=platform),
+                        expected["identity_md5"],
+                    )
+                    self.assertEqual(game_anatomy.game_info(path, platform=platform), expected)
+
+        disc.write_bytes(b"not a disc")
+        with self.assertRaisesRegex(RuntimeError, "not a GameCube disc"):
+            game_anatomy.generate_hash(disc, platform="gamecube")
+        with self.assertRaisesRegex(RuntimeError, "not a GameCube disc"):
+            game_anatomy.game_info(disc, platform="gamecube")
+
     def test_supported_platforms_are_the_accepted_selectors(self):
         self.assertEqual(
             game_anatomy.SUPPORTED_PLATFORMS,
@@ -123,6 +157,7 @@ class ApiTests(unittest.TestCase):
                 "arcade",
                 "n64",
                 "wii",
+                "gamecube",
             ),
         )
 
