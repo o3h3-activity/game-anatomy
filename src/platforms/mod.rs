@@ -8,4 +8,5 @@ pub(crate) mod playstation;
 pub(crate) mod ps1;
 pub(crate) mod ps2;
 pub(crate) mod psp;
+pub(crate) mod saturn;
 pub(crate) mod snes;

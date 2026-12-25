@@ -56,6 +56,7 @@ platform_catalog! {
     Wii => ("wii", "Wii", 19, ["wad"]),
     GameCube => ("gamecube", "GameCube", 16, []),
     Atari2600 => ("atari2600", "Atari 2600", 25, ["a26"]),
+    SegaSaturn => ("saturn", "Sega Saturn", 39, []),
     MasterSystem => ("sms", "Master System", 11, ["sms"]),
     GameGear => ("gg", "Game Gear", 15, ["gg"]),
 }
@@ -108,7 +109,7 @@ pub struct GameInfo {
     pub platform: Option<Platform>,
 
     /// Raw boot filename (PlayStation, PlayStation 2) or PSP `DISC_ID` text,
-    /// without normalization. `None` for GameCube, Wii, cartridge platforms, Arcade, and IMG.
+    /// without normalization. `None` for all other platforms and IMG.
     pub serial: Option<String>,
 
     /// Lowercase, 32-character MD5 of the selected identity content.
@@ -168,6 +169,7 @@ mod tests {
             (Platform::Wii, "wii", 19),
             (Platform::GameCube, "gamecube", 16),
             (Platform::Atari2600, "atari2600", 25),
+            (Platform::SegaSaturn, "saturn", 39),
             (Platform::MasterSystem, "sms", 11),
             (Platform::GameGear, "gg", 15),
         ];
@@ -183,6 +185,7 @@ mod tests {
         assert_eq!(Platform::Wii.display_name(), "Wii");
         assert_eq!(Platform::GameCube.display_name(), "GameCube");
         assert_eq!(Platform::Atari2600.display_name(), "Atari 2600");
+        assert_eq!(Platform::SegaSaturn.display_name(), "Sega Saturn");
         assert_eq!(Platform::MasterSystem.display_name(), "Master System");
         assert_eq!(Platform::GameGear.display_name(), "Game Gear");
     }

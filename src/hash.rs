@@ -1,12 +1,12 @@
 use std::borrow::Cow;
 use std::path::Path;
 
-use disc_image::DiscImage;
+use disc_image::DiscTrack;
 use iso9660::read_root;
 
 use crate::input::{open, resolve_playlists};
 use crate::media::{DiscSectors, TargetedIso};
-use crate::platforms::{arcade, gamecube_wii, n64, nds, nes, ps1, ps2, psp, snes};
+use crate::platforms::{arcade, gamecube_wii, n64, nds, nes, ps1, ps2, psp, saturn, snes};
 use crate::selection::{FileSelection, detect_platform, hinted_platform, select_file};
 use crate::{ErrorKind, GameInfo, HashError, Platform, stream};
 
@@ -69,8 +69,7 @@ fn inspect(
         FileSelection::Snes => return snes::hash_snes(&mut file, size, include_metadata),
 
         FileSelection::Nintendo(format) => {
-            // A shared ISO suffix keeps PlayStation precedence even when
-            // GameCube or Wii magic is present in the system area.
+            // On ISO, PlayStation and Saturn precede Nintendo disc magic.
             if selected.is_none()
                 && input
                     .extension()
@@ -98,7 +97,44 @@ fn inspect_optical(
     platform: Option<Platform>,
     include_metadata: bool,
 ) -> Result<GameInfo, HashError> {
-    let mut disc = DiscSectors(DiscImage::open(input)?);
+    let mut track = DiscTrack::open(input)?;
+    if matches!(platform, None | Some(Platform::SegaSaturn))
+        && let Some(header) = saturn::Header::read(&mut track, platform.is_some())?
+    {
+        // Only a successful earlier algorithm outranks a Saturn header.
+        // The C iterator tries PS2 then PSP on ISO, PS1 then PS2 on CUE/BIN.
+        if platform.is_none()
+            && let Ok((mut disc, root)) = open_iso(track)
+        {
+            let priority = if input
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("iso"))
+            {
+                [Platform::PlayStation2, Platform::PlayStationPortable]
+            } else {
+                [Platform::PlayStation, Platform::PlayStation2]
+            };
+            let mut iso = TargetedIso::new(&mut disc, root);
+            for candidate in priority {
+                if let Ok(info) = hash_iso(&mut iso, candidate, include_metadata) {
+                    return Ok(info);
+                }
+            }
+        }
+        return Ok(header.hash());
+    }
+
+    let (mut disc, root) = open_iso(track)?;
+    let mut iso = TargetedIso::new(&mut disc, root);
+    let platform = match platform {
+        Some(platform) => platform,
+        None => detect_platform(&mut iso)?,
+    };
+    hash_iso(&mut iso, platform, include_metadata)
+}
+
+fn open_iso(track: DiscTrack) -> Result<(DiscSectors, iso9660::DirEntry), HashError> {
+    let mut disc = DiscSectors(track.into_image()?);
     let root = read_root(&mut disc)?.ok_or_else(|| {
         HashError::new(
             ErrorKind::UnsupportedMedia,
@@ -106,18 +142,20 @@ fn inspect_optical(
         )
     })?;
 
-    let mut iso = TargetedIso::new(&mut disc, root);
+    Ok((disc, root))
+}
 
-    let platform = match platform {
-        Some(platform) => platform,
-        None => detect_platform(&mut iso)?,
-    };
-
+fn hash_iso(
+    iso: &mut TargetedIso<'_>,
+    platform: Platform,
+    include_metadata: bool,
+) -> Result<GameInfo, HashError> {
     let (identity_md5, serial) = match platform {
-        Platform::PlayStation => ps1::hash_ps1(&mut iso, include_metadata)?,
-        Platform::PlayStation2 => ps2::hash_ps2(&mut iso, include_metadata)?,
-        Platform::PlayStationPortable => psp::hash_iso(&mut iso, include_metadata)?,
-        Platform::SuperNintendo
+        Platform::PlayStation => ps1::hash_ps1(iso, include_metadata)?,
+        Platform::PlayStation2 => ps2::hash_ps2(iso, include_metadata)?,
+        Platform::PlayStationPortable => psp::hash_iso(iso, include_metadata)?,
+        Platform::SegaSaturn
+        | Platform::SuperNintendo
         | Platform::NintendoEntertainmentSystem
         | Platform::NintendoDs
         | Platform::GameBoyAdvance

@@ -2,8 +2,8 @@
 //!
 //! Supports PlayStation, PlayStation 2, PlayStation Portable, Super Nintendo / Super
 //! Famicom, NES / Famicom, Nintendo DS, Game Boy Advance, Game Boy Color, Game Boy,
-//! Mega Drive / Genesis, Arcade, Nintendo 64, Wii, GameCube, Atari 2600, Master
-//! System, and Game Gear.
+//! Mega Drive / Genesis, Arcade, Nintendo 64, Wii, GameCube, Atari 2600, Sega
+//! Saturn, Master System, and Game Gear.
 //! The returned MD5 identifies platform-selected content or an arcade set name,
 //! not necessarily the whole input file.
 //!
@@ -52,6 +52,13 @@
 //! subsystem folder the set lives in however its path is spelled. Arcade `.neo`
 //! hashes the ROM payload after the Geolith header. GameCube and Wii support raw
 //! disc images; Wii also supports WiiWare `.wad` files.
+//! Sega Saturn hashes the first 512 user-data bytes of track 1, sector 0.
+//! CUE/BIN and direct disc images need no ISO 9660 filesystem. Automatic
+//! selection requires the Saturn signature; explicit [`Platform::SegaSaturn`]
+//! also accepts the Sega CD signature used by the same RetroAchievements hasher.
+//! On a hybrid disc, a hashable PS2 or PSP game precedes Saturn on ISO; PS1
+//! or PS2 precedes Saturn on CUE/BIN. Small BIN files are identified by content
+//! even when the RetroAchievements iterator would return a generic file hash.
 //! Optical formats deliberately claim no ambiguous filename extensions. Explicit
 //! selection overrides hints without auto-detection or fallback.
 

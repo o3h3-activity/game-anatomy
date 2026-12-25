@@ -60,6 +60,7 @@ pub(crate) fn select_file(
             | Platform::GameGear),
         ) => return Ok(FileSelection::RawCartridge(raw)),
         Some(Platform::Nintendo64) => return Ok(FileSelection::Nintendo64),
+        Some(Platform::SegaSaturn) => return Ok(FileSelection::Optical),
         Some(platform @ (Platform::GameCube | Platform::Wii)) => {
             return gamecube_wii::probe(file, size, selected)?
                 .map(FileSelection::Nintendo)
