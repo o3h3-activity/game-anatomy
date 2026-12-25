@@ -235,6 +235,25 @@ mod tests {
     }
 
     #[test]
+    fn truncated_raw_roms_fail_both_hash_and_metadata_reads() {
+        let bytes = rom();
+        let size = bytes.len() as u64 + 1;
+        for include_crc32 in [false, true] {
+            let error = hash_cartridge_file(
+                &mut Cursor::new(&bytes),
+                Platform::Atari2600,
+                "Atari 2600",
+                size,
+                0..size,
+                include_crc32,
+                false,
+            )
+            .unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::TruncatedContent);
+        }
+    }
+
+    #[test]
     fn file_md5_is_not_computed_unless_requested() {
         let bytes = rom();
         let size = bytes.len() as u64;
