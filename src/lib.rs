@@ -2,7 +2,8 @@
 //!
 //! Supports PlayStation, PlayStation 2, PlayStation Portable, Super Nintendo / Super
 //! Famicom, NES / Famicom, Nintendo DS, Game Boy Advance, Game Boy Color, Game Boy,
-//! Mega Drive / Genesis, Arcade, Nintendo 64, Wii, GameCube, and Atari 2600.
+//! Mega Drive / Genesis, Arcade, Nintendo 64, Wii, GameCube, Atari 2600, Master
+//! System, and Game Gear.
 //! The returned MD5 identifies platform-selected content or an arcade set name,
 //! not necessarily the whole input file.
 //!
@@ -38,10 +39,11 @@
 //!
 //! [`generate_hash`] and [`game_info`] use media contents or console-specific
 //! filename hints. Game Boy Advance `.gba`, Game Boy Color `.gbc`, Game Boy `.gb`,
-//! Mega Drive / Genesis `.md`/`.gen`/`.smd`, and Atari 2600 `.a26` hash the
-//! unmodified first 64 MiB (or the whole file if smaller), even if the bytes start
-//! with PSP's PBP signature. `.bin` alone does not select a platform; specify
-//! [`Platform::Atari2600`] for Atari 2600 `.bin` dumps.
+//! Mega Drive / Genesis `.md`/`.gen`/`.smd`, Atari 2600 `.a26`, Master System
+//! `.sms`, and Game Gear `.gg` hash the unmodified first 64 MiB (or the whole
+//! file if smaller), including copier headers and any leading PBP signature.
+//! `.bin` alone does not select a platform; use [`Platform::Atari2600`],
+//! [`Platform::MasterSystem`], or [`Platform::GameGear`] for those dumps.
 //! Nintendo DS `.nds`, NES `.nes`/`.fds`, and SNES
 //! `.bs`/`.fig`/`.sfc`/`.smc`/`.swc` select their respective hashers.
 //! Nintendo 64 `.z64`/`.v64`/`.n64`/`.ndd` use the ROM's first

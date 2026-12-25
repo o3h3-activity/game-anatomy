@@ -55,7 +55,9 @@ pub(crate) fn select_file(
             | Platform::GameBoyColor
             | Platform::GameBoy
             | Platform::MegaDrive
-            | Platform::Atari2600),
+            | Platform::Atari2600
+            | Platform::MasterSystem
+            | Platform::GameGear),
         ) => return Ok(FileSelection::RawCartridge(raw)),
         Some(Platform::Nintendo64) => return Ok(FileSelection::Nintendo64),
         Some(platform @ (Platform::GameCube | Platform::Wii)) => {

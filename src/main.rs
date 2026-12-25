@@ -46,9 +46,10 @@ fn usage() -> String {
         "Usage: game-anatomy [--platform {selectors}] [--] <path>\n\n\
          Auto-selects supported media from contents or filename hints: Game Boy family \
          .gba/.gbc/.gb, Nintendo DS .nds, NES .nes/.fds, SNES .bs/.fig/.sfc/.smc/.swc,\n\
-         Mega Drive / Genesis .md/.gen/.smd, Nintendo 64 .z64/.v64/.n64/.ndd, Arcade .zip/.7z/.neo,\n\
-         Atari 2600 .a26, raw GameCube and Wii disc images, and WiiWare .wad files.\n\
-         For Atari 2600 .bin files, use --platform atari2600.\n\
+         Mega Drive / Genesis .md/.gen/.smd, Master System .sms, Game Gear .gg, Atari 2600 .a26,\n\
+         Nintendo 64 .z64/.v64/.n64/.ndd, Arcade .zip/.7z/.neo, raw GameCube and Wii disc images,\n\
+         and WiiWare .wad files.\n\
+         For ambiguous .bin dumps, use --platform atari2600, --platform sms, or --platform gg.\n\
          Both automatic selection and --platform follow the first entry of an .m3u playlist.\n\
          Unselected .img files hash their unmodified prefix, up to 64 MiB, without console \
          detection.\n\

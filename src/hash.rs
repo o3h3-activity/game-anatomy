@@ -125,6 +125,8 @@ fn inspect_optical(
         | Platform::GameBoy
         | Platform::MegaDrive
         | Platform::Atari2600
+        | Platform::MasterSystem
+        | Platform::GameGear
         | Platform::Arcade
         | Platform::Nintendo64
         | Platform::Wii

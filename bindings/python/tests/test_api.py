@@ -177,6 +177,8 @@ class ApiTests(unittest.TestCase):
                 "wii",
                 "gamecube",
                 "atari2600",
+                "sms",
+                "gg",
             ),
         )
 
