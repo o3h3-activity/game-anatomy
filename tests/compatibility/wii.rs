@@ -126,10 +126,10 @@ fn wad() -> Vec<u8> {
     bytes
 }
 
-fn check_wii(path: &Path, expected: &str) {
+fn check_wii(path: &Path, expected: &str, serial: Option<&str>) {
     let info = GameInfo {
         platform: Some(Platform::Wii),
-        serial: None,
+        serial: serial.map(str::to_owned),
         identity_md5: expected.into(),
         file_crc32: None,
         file_md5: None,
@@ -150,13 +150,13 @@ fn check_wii(path: &Path, expected: &str) {
 
 #[test]
 fn golden_disc_and_wad_hashes() {
-    for (extension, bytes, expected) in [
-        ("iso", stored_disc(), STORED_MD5),
-        ("iso", decrypted_disc(), DECRYPTED_MD5),
-        ("wad", wad(), WAD_MD5),
+    for (extension, bytes, expected, serial) in [
+        ("iso", stored_disc(), STORED_MD5, Some("RWIE01")),
+        ("iso", decrypted_disc(), DECRYPTED_MD5, Some("RWIE01")),
+        ("wad", wad(), WAD_MD5, None),
     ] {
         let fixture = write_bytes(extension, &bytes);
-        check_wii(fixture.path(), expected);
+        check_wii(fixture.path(), expected, serial);
 
         check_reference(fixture.path(), "0", expected);
     }
@@ -240,7 +240,7 @@ fn stored_disc_reads_cluster_data_from_an_absolute_file_offset() {
     md5.update([0xa1; PAYLOAD]);
     let expected = hex::encode(md5.finalize());
     let fixture = write_bytes("iso", &bytes);
-    check_wii(fixture.path(), &expected);
+    check_wii(fixture.path(), &expected, Some("RWIE01"));
     check_reference(fixture.path(), "0", &expected);
 }
 
@@ -279,7 +279,7 @@ fn middle_groups_hash_in_order_even_without_a_complete_cluster() {
     md5.update([0x33; PAYLOAD]);
     md5.update(b"TMD0"); // fewer than 0x8000 bytes: TMD only
     let fixture = write_bytes("iso", &bytes);
-    check_wii(fixture.path(), &hex::encode(md5.finalize()));
+    check_wii(fixture.path(), &hex::encode(md5.finalize()), Some("RWIE01"));
 }
 
 #[test]
@@ -290,7 +290,7 @@ fn update_only_disc_and_conflicting_signatures() {
 
     let disc = write_bytes("iso", &bytes[..REGION + 4]);
     let expected = "c258e643ea4715634b7bdcf75d88a7b9";
-    check_wii(disc.path(), expected);
+    check_wii(disc.path(), expected, Some("RWIE01"));
 
     bytes[4..8].copy_from_slice(b"Is\0\0");
     disc.overwrite(4, b"Is\0\0");
@@ -400,7 +400,23 @@ fn decrypted_partition_crossing_4gib_wraps_only_the_apploader_seek() {
     md5.update(b"TMD0");
     md5.update(header);
     md5.update(b"CODE");
-    check_wii(fixture.path(), &hex::encode(md5.finalize()));
+    check_wii(fixture.path(), &hex::encode(md5.finalize()), Some("RWIE01"));
+}
+
+#[test]
+fn wad_reports_the_full_title_id_from_the_aligned_tmd_only() {
+    let mut bytes = wad();
+    bytes[WAD_TMD + 0x18c..WAD_TMD + 0x194].copy_from_slice(b"\0\x01\0\x01WAAE");
+
+    let file = write_bytes("wad", &bytes);
+    let digest = generate_hash(file.path()).unwrap();
+
+    check_wii(file.path(), &digest, Some("0001000157414145"));
+
+    // The final ID byte is now in alignment padding, outside the declared TMD.
+    file.overwrite(0x14, &0x193_u32.to_be_bytes());
+
+    assert_eq!(game_info(file.path()).unwrap().serial, None);
 }
 
 #[test]
@@ -454,7 +470,7 @@ fn wad_uses_both_content_count_bytes_and_keeps_aligned_sections_in_order() {
     }
 
     let fixture = write_bytes("wad", &bytes);
-    check_wii(fixture.path(), &hex::encode(md5.finalize()));
+    check_wii(fixture.path(), &hex::encode(md5.finalize()), None);
 }
 
 #[test]
@@ -639,10 +655,10 @@ fn wad_short_reads_fail_instead_of_returning_partial_hashes() {
 #[test]
 fn public_path_selection_and_playlist_precedence() {
     let tree = TempTree::new();
-    check_wii(&tree.file("ware.WAD", &wad()), WAD_MD5);
+    check_wii(&tree.file("ware.WAD", &wad()), WAD_MD5, None);
 
     let disc = stored_disc();
-    check_wii(&tree.file("first.bin", &disc), STORED_MD5);
+    check_wii(&tree.file("first.bin", &disc), STORED_MD5, Some("RWIE01"));
     tree.file("second.bin", &decrypted_disc());
 
     for path in ["misleading.nes", "misleading.pbp"] {
@@ -669,7 +685,7 @@ fn public_path_selection_and_playlist_precedence() {
     );
 
     let playlist = tree.file("discs.m3u", b"#EXTM3U\nfirst.bin\nsecond.bin\n");
-    check_wii(&playlist, STORED_MD5);
+    check_wii(&playlist, STORED_MD5, Some("RWIE01"));
 }
 
 #[test]

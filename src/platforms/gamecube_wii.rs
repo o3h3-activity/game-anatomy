@@ -11,8 +11,8 @@ const PAYLOAD_BYTES: u64 = 0x7c00;
 const BUFFER_BYTES: usize = 64 * 1024;
 
 pub(crate) enum NintendoFormat {
-    GameCubeDisc,
-    WiiDisc,
+    GameCubeDisc([u8; 6]),
+    WiiDisc([u8; 6]),
     WiiWad,
 }
 
@@ -37,13 +37,16 @@ pub(crate) fn probe(
     seek(file, 0, label)?;
     read(file, header, label)?;
 
+    // Retain ID6 (game and maker), not the disc number or revision.
+    let disc_id = || header[..6].try_into().unwrap();
+
     if selected != Some(Platform::Wii) && header.get(0x1c..0x20) == Some(b"\xc2\x33\x9f\x3d") {
-        return Ok(Some(NintendoFormat::GameCubeDisc));
+        return Ok(Some(NintendoFormat::GameCubeDisc(disc_id())));
     }
 
     if selected != Some(Platform::GameCube) {
         if header.get(0x18..0x1c) == Some(b"\x5d\x1c\x9e\xa3") {
-            return Ok(Some(NintendoFormat::WiiDisc));
+            return Ok(Some(NintendoFormat::WiiDisc(disc_id())));
         }
 
         if &header[4..8] == b"Is\0\0" {
@@ -58,25 +61,31 @@ pub(crate) fn hash(
     file: &mut File,
     size: u64,
     format: NintendoFormat,
+    include_metadata: bool,
 ) -> Result<GameInfo, HashError> {
     let mut hash = NintendoHasher::new(file, size);
 
-    let platform = match format {
-        NintendoFormat::GameCubeDisc => {
-            hash.nintendo_disc_partition(0, 0)?;
-            Platform::GameCube
-        }
-        NintendoFormat::WiiDisc => {
-            hash.disc()?;
-            Platform::Wii
-        }
-        NintendoFormat::WiiWad => {
-            hash.wad()?;
-            Platform::Wii
+    let disc_serial = |id: &[u8; 6]| {
+        if include_metadata {
+            crate::serial::nintendo_game_code(id)
+        } else {
+            None
         }
     };
 
-    Ok(platform.info(hex::encode(hash.md5.finalize()), None))
+    let (platform, serial) = match format {
+        NintendoFormat::GameCubeDisc(id) => {
+            hash.nintendo_disc_partition(0, 0)?;
+            (Platform::GameCube, disc_serial(&id))
+        }
+        NintendoFormat::WiiDisc(id) => {
+            hash.disc()?;
+            (Platform::Wii, disc_serial(&id))
+        }
+        NintendoFormat::WiiWad => (Platform::Wii, hash.wad(include_metadata)?),
+    };
+
+    Ok(platform.info(hex::encode(hash.md5.finalize()), serial))
 }
 
 struct NintendoHasher<R> {
@@ -206,26 +215,35 @@ impl<R: Read + Seek> NintendoHasher<R> {
         Ok(())
     }
 
-    fn wad(&mut self) -> Result<(), HashError> {
+    fn wad(&mut self, include_metadata: bool) -> Result<Option<String>, HashError> {
         let cert = self.read_at::<4>(8, "WiiWare certificate length")?;
         let lengths = self.read_at::<8>(0x10, "WiiWare ticket and TMD lengths")?;
+        let ticket_length = be32(&lengths, 0);
+        let declared_tmd_length = be32(&lengths, 4);
 
         // The reference stores WAD section addresses and aligned lengths as u32.
-        let tmd_length = align(be32(&lengths, 4), 64).min(MAX_INPUT_BYTES as u32);
-        let tmd = 0x40u32
+        let tmd_offset = 0x40u32
             .wrapping_add(align(u32::from_be_bytes(cert), 64))
-            .wrapping_add(align(be32(&lengths, 0), 64));
+            .wrapping_add(align(ticket_length, 64));
+        let aligned_tmd_length = align(declared_tmd_length, 64).min(MAX_INPUT_BYTES as u32);
 
-        self.append(u64::from(tmd), u64::from(tmd_length), "WiiWare TMD")?;
+        self.append(
+            u64::from(tmd_offset),
+            u64::from(aligned_tmd_length),
+            "WiiWare TMD",
+        )?;
 
-        let count = self.read_at::<2>(u64::from(tmd) + 0x1de, "WiiWare content count")?;
-        let mut address = tmd.wrapping_add(tmd_length);
+        let (content_count, serial) =
+            self.wad_metadata(u64::from(tmd_offset), declared_tmd_length, include_metadata)?;
 
-        for index in 0..u64::from(u16::from_be_bytes(count)) {
+        let mut address = tmd_offset.wrapping_add(aligned_tmd_length);
+
+        for index in 0..u64::from(content_count) {
             let record = self.read_at::<8>(
-                u64::from(tmd) + 0x1ec + 0x24 * index,
+                u64::from(tmd_offset) + 0x1ec + 0x24 * index,
                 "WiiWare content length",
             )?;
+
             let length = if be32(&record, 0) == 0 {
                 align(be32(&record, 4), 16)
             } else {
@@ -241,7 +259,39 @@ impl<R: Read + Seek> NintendoHasher<R> {
             address = align(address.wrapping_add(length), 64);
         }
 
-        Ok(())
+        Ok(serial)
+    }
+
+    fn wad_metadata(
+        &mut self,
+        tmd_offset: u64,
+        declared_length: u32,
+        include_serial: bool,
+    ) -> Result<(u16, Option<String>), HashError> {
+        const TITLE_ID_OFFSET: u64 = 0x18c;
+        const CONTENT_COUNT_OFFSET: u64 = 0x1de;
+
+        // The count is mandatory. Alignment padding contributes to the hash,
+        // but cannot supply a missing or incomplete eight-byte title ID.
+        if !include_serial || u64::from(declared_length) < TITLE_ID_OFFSET + 8 {
+            let count =
+                self.read_at::<2>(tmd_offset + CONTENT_COUNT_OFFSET, "WiiWare content count")?;
+
+            return Ok((u16::from_be_bytes(count), None));
+        }
+
+        // Read both fields in one seek, from the title ID through the count.
+        const COUNT_INDEX: usize = (CONTENT_COUNT_OFFSET - TITLE_ID_OFFSET) as usize;
+        let fields = self.read_at::<{ COUNT_INDEX + 2 }>(
+            tmd_offset + TITLE_ID_OFFSET,
+            "WiiWare content count",
+        )?;
+
+        let count = u16::from_be_bytes([fields[COUNT_INDEX], fields[COUNT_INDEX + 1]]);
+        let title_id = &fields[..8];
+        let serial = (title_id != [0; 8] && title_id != [0xff; 8]).then(|| hex::encode(title_id));
+
+        Ok((count, serial))
     }
 
     fn append(&mut self, offset: u64, mut length: u64, label: &str) -> Result<(), HashError> {

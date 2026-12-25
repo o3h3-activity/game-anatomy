@@ -83,7 +83,7 @@ fn inspect(
                 }
             }
 
-            return gamecube_wii::hash(&mut file, size, format);
+            return gamecube_wii::hash(&mut file, size, format, include_metadata);
         }
         FileSelection::Optical => {}
     }

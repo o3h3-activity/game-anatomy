@@ -160,13 +160,23 @@ fn disc_id_region_number_and_revision_affect_identity() {
     image[..6].copy_from_slice(b"GABE01");
     let original = digest(&[&image[..PREFIX_END], SMALL_PAYLOAD]);
 
-    for (offset, value) in [(1, b'X'), (3, b'J'), (6, 1), (7, 1)] {
+    for (offset, value, serial) in [
+        (1, b'X', "GXBE01"),
+        (3, b'J', "GABJ01"),
+        (6, 1, "GABE01"),
+        (7, 1, "GABE01"),
+    ] {
         let saved = image[offset];
         image[offset] = value;
+
         let disc = write_bytes("iso", &image);
         let expected = digest(&[&image[..PREFIX_END], SMALL_PAYLOAD]);
+        let info = game_info(disc.path()).unwrap();
+
         assert_ne!(expected, original);
         check_forced_hash(disc.path(), &expected);
+        assert_eq!(info.serial.as_deref(), Some(serial));
+
         image[offset] = saved;
     }
 }
