@@ -58,6 +58,8 @@ fn fbneo_subsystems_use_the_exact_immediate_folder_in_lowercase() {
         ("tg16", "8b6c5c2e54915be2cdba63973862e143"),
         ("fds", "c0c135a97e8c577cfdf9204823ff211f"),
         ("gamegear", "f6f471e952b8103032b723f57bdbe767"),
+        // Unlike "sms", "gg" is not an FBNeo subsystem prefix.
+        ("gg", "c8d46d341bea4fd5bff866a65ff8aea9"),
         ("mastersystem", "f4805afe0ff5647140a26bd0a1057373"),
         ("sms", "43f35f575dead94dd2f42f9caf69fe5a"),
         ("megadriv", "f99d0aaf12ba3eb6ced9878c76692c63"),
@@ -73,6 +75,12 @@ fn fbneo_subsystems_use_the_exact_immediate_folder_in_lowercase() {
     ] {
         let path = tree.file(format!(r"roms/{subsystem}\game.zip"), b"");
         check_arcade(&path, expected);
+        check_reference(&path, "0", expected);
+        assert_eq!(
+            game_info(&path).unwrap(),
+            arcade_info(expected),
+            "{subsystem}"
+        );
     }
 }
 
