@@ -125,38 +125,38 @@ def compare_nds(directory, reference, cli):
     print(f"Nintendo DS: {len(images)}/{len(images)} local ROMs match (auto and explicit)", flush=True)
 
 
-def compare_atari2600(directory, reference, cli):
+def compare_raw_cartridges(directory, reference, cli, name, selector, console_id, extension):
     images = sorted(
         path for path in directory.rglob("*")
-        if path.is_file() and path.suffix.lower() in (".a26", ".bin", ".rom", "")
+        if path.is_file() and path.suffix.lower() in (extension, ".bin", ".rom", "")
     )
 
     if not images:
-        raise SystemExit(f"No Atari 2600 ROMs found in {directory}")
+        raise SystemExit(f"No {name} ROMs found in {directory}")
 
     automatic = 0
     for image in images:
-        expected = subprocess.check_output([str(reference), "25", str(image)], text=True).strip()
+        expected = subprocess.check_output([str(reference), console_id, str(image)], text=True).strip()
         commands = [
-            ("Rust explicit", [str(cli), "--platform", "atari2600", "--", str(image)]),
+            ("Rust explicit", [str(cli), "--platform", selector, "--", str(image)]),
         ]
 
-        # Only .a26 identifies the platform. The C iterator can also return a
-        # generic digest for .rom and small .bin files without identifying them.
+        # The C iterator can also return a generic digest for .rom and
+        # small .bin files without identifying their platform.
         suffix = image.suffix.lower()
-        if suffix in (".a26", ".rom") or (suffix == ".bin" and image.stat().st_size <= 32 * 1024 * 1024):
+        if suffix in (extension, ".rom") or (suffix == ".bin" and image.stat().st_size <= 32 * 1024 * 1024):
             commands.append(("rcheevos auto", [str(reference), "0", str(image)]))
-        if suffix == ".a26":
+        if suffix == extension:
             commands.append(("Rust auto", [str(cli), "--", str(image)]))
             automatic += 1
 
         for label, command in commands:
             actual = subprocess.check_output(command, text=True).strip()
             if actual != expected:
-                raise SystemExit(f"{image}: {label}: {actual} != rcheevos Atari 2600: {expected}")
+                raise SystemExit(f"{image}: {label}: {actual} != rcheevos {name}: {expected}")
 
     print(
-        f"Atari 2600: {len(images)}/{len(images)} local ROMs match (explicit; {automatic} also automatic)",
+        f"{name}: {len(images)}/{len(images)} local ROMs match (explicit; {automatic} also automatic)",
         flush=True,
     )
 
@@ -194,10 +194,16 @@ def main():
     parser.add_argument("--nes-dir", type=Path, help="Also compare every .nes/.fds ROM in this directory")
     parser.add_argument("--nds-dir", type=Path, help="Also compare every .nds ROM in this directory")
     parser.add_argument("--img-dir", type=Path, help="Also compare every .img file using the automatic fallback")
-    parser.add_argument(
-        "--atari2600-dir", type=Path,
-        help="Also compare .a26, .bin, .rom and extensionless files in an Atari 2600 ROM directory",
-    )
+    raw_cartridges = {
+        "atari2600": ("Atari 2600", "25", ".a26"),
+        "sms": ("Master System", "11", ".sms"),
+        "gg": ("Game Gear", "15", ".gg"),
+    }
+    for selector, (name, _, extension) in raw_cartridges.items():
+        parser.add_argument(
+            f"--{selector}-dir", type=Path,
+            help=f"Also compare {extension}, .bin, .rom and extensionless files in the {name} ROM directory",
+        )
 
     args = parser.parse_args()
 
@@ -215,8 +221,11 @@ def main():
         env={**os.environ, "RCHEEVOS_REFERENCE": str(binary)},
     )
 
-    if any((args.nes_dir, args.nds_dir, args.img_dir, args.atari2600_dir)):
-        cli = build_cli()
+    raw_dirs = {selector: getattr(args, f"{selector}_dir") for selector in raw_cartridges}
+    if not (args.nes_dir or args.nds_dir or args.img_dir or any(raw_dirs.values())):
+        return
+
+    cli = build_cli()
 
     if args.nes_dir is not None:
         compare_nes(args.nes_dir.resolve(), binary, cli)
@@ -227,8 +236,10 @@ def main():
     if args.img_dir is not None:
         compare_img(args.img_dir.resolve(), binary, cli)
 
-    if args.atari2600_dir is not None:
-        compare_atari2600(args.atari2600_dir.resolve(), binary, cli)
+    for selector, directory in raw_dirs.items():
+        if directory is not None:
+            name, console_id, extension = raw_cartridges[selector]
+            compare_raw_cartridges(directory.resolve(), binary, cli, name, selector, console_id, extension)
 
 
 if __name__ == "__main__":
