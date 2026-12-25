@@ -82,6 +82,25 @@ fn test_hash_saturn() {
 }
 
 #[test]
+fn saturn_product_number_ignores_padding_version_and_sega_cd_headers() {
+    let tree = TempTree::new();
+    let mut disc = header();
+    disc[0x20..0x30].copy_from_slice(b"T-99901G  V1.000");
+
+    let sheet = cue(&tree, &disc);
+    let info = game_info(&sheet).unwrap();
+
+    assert_eq!(info.serial.as_deref(), Some("T-99901G"));
+    assert_eq!(info.identity_md5, generate_hash(&sheet).unwrap());
+
+    disc[..16].copy_from_slice(b"SEGADISCSYSTEM  ");
+    let sheet = cue(&tree, &disc);
+    let sega_cd = game_info_with_platform(&sheet, SATURN).unwrap();
+
+    assert_eq!(sega_cd.serial, None);
+}
+
+#[test]
 fn test_hash_saturn_invalid_header() {
     let tree = TempTree::new();
     reject_disc(&cue(&tree, &upstream::generic_file(512)));

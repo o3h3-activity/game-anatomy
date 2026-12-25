@@ -122,7 +122,7 @@ fn inspect_optical(
                 }
             }
         }
-        return Ok(header.hash());
+        return Ok(header.hash(include_metadata));
     }
 
     let (mut disc, root) = open_iso(track)?;
