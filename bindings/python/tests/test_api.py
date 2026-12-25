@@ -163,6 +163,58 @@ class ApiTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "not a GameCube disc"):
             game_anatomy.game_info(disc, platform="gamecube")
 
+    def test_saturn_cue_hashes_only_the_track_one_header(self):
+        disc = self.path.with_suffix(".cue")
+        track = disc.with_suffix(".bin")
+        header = b"SEGA SEGASATURN " + bytes(496)
+        track.write_bytes(header + bytes(1536))
+        disc.write_text(
+            f'FILE "{track.name}" BINARY\nTRACK 01 MODE1/2048\nINDEX 01 00:00:00\n',
+            encoding="utf-8",
+        )
+        expected = {
+            "platform": "saturn",
+            "serial": None,
+            "identity_md5": hashlib.md5(header).hexdigest(),
+            "retroachievements_platform_id": 39,
+        }
+        for platform in (None, "saturn"):
+            with self.subTest(platform=platform):
+                self.assertEqual(game_anatomy.game_info(disc, platform=platform), expected)
+                self.assertEqual(
+                    game_anatomy.generate_hash(disc, platform=platform), expected["identity_md5"]
+                )
+
+        track.write_bytes(bytes(2048))
+        with self.assertRaisesRegex(RuntimeError, "not a Sega Saturn disc"):
+            game_anatomy.game_info(disc, platform="saturn")
+
+    def test_saturn_layout_override_and_truncated_raw_header(self):
+        disc = self.path.with_suffix(".cue")
+        track = disc.with_suffix(".bin")
+        disc.write_text(
+            f'FILE "{track.name}" BINARY\nTRACK 01 MODE2/2352\nINDEX 01 00:00:00\n',
+            encoding="utf-8",
+        )
+        header = b"SEGA SEGASATURN " + bytes(496)
+        image = bytearray(24 * 2352)
+        image[16:528] = header
+        toc = 16 * 2352
+        image[toc:toc + 16] = b"\0" + b"\xff" * 10 + b"\0\0\x02\x16\x01"
+        track.write_bytes(image)
+        expected = hashlib.md5(header).hexdigest()
+        for platform in (None, "saturn"):
+            self.assertEqual(game_anatomy.generate_hash(disc, platform=platform), expected)
+            self.assertEqual(game_anatomy.game_info(disc, platform=platform), {
+                "platform": "saturn", "retroachievements_platform_id": 39,
+                "identity_md5": expected, "serial": None,
+            })
+
+        track.write_bytes(bytes(24) + header[:-1])
+        for function in (game_anatomy.generate_hash, game_anatomy.game_info):
+            with self.assertRaisesRegex(RuntimeError, "truncated track 1 header"):
+                function(disc, platform="saturn")
+
     def test_supported_platforms_are_the_accepted_selectors(self):
         self.assertEqual(
             game_anatomy.SUPPORTED_PLATFORMS,
@@ -182,6 +234,7 @@ class ApiTests(unittest.TestCase):
                 "wii",
                 "gamecube",
                 "atari2600",
+                "saturn",
                 "sms",
                 "gg",
             ),
