@@ -155,6 +155,7 @@ fn known_layout(track: &Track) -> Result<Layout, Error> {
 
 #[derive(Clone, Copy)]
 struct TrackByteRange {
+    stored_start: u64,
     program_start: u64,
     end: u64,
 }
@@ -187,13 +188,18 @@ fn program_frame(track: &Track) -> Result<u64, Error> {
 fn track_byte_range(
     tracks: &[Track],
     selected: usize,
+    layout: Layout,
     file_size: u64,
 ) -> Result<TrackByteRange, Error> {
     let mut stored_start = 0u64;
     let mut previous: Option<(u64, u64)> = None;
 
-    for track in &tracks[..=selected] {
-        let sector_size = known_layout(track)?.sector_size as u64;
+    for (index, track) in tracks[..=selected].iter().enumerate() {
+        let sector_size = if index == selected {
+            layout.sector_size
+        } else {
+            known_layout(track)?.sector_size
+        } as u64;
         let stored_frame = earliest_frame(track)?;
 
         stored_start = match previous {
@@ -259,18 +265,21 @@ fn track_byte_range(
         None => file_size,
     };
 
-    if program_start > end || end > file_size || !(end - program_start).is_multiple_of(sector_size)
-    {
+    if program_start > end {
         return Err(Error::new(
             ErrorKind::Truncated,
             format!(
-                "CUE TRACK {:02} needs bytes {program_start}..{end} in whole {sector_size}-byte sectors, but its file has {file_size} bytes",
+                "CUE TRACK {:02} needs bytes {program_start}..{end}, but its file has {file_size} bytes",
                 track.number
             ),
         ));
     }
 
-    Ok(TrackByteRange { program_start, end })
+    Ok(TrackByteRange {
+        stored_start,
+        program_start,
+        end,
+    })
 }
 
 /// An opened image restricted to its selected data track's user-data sectors.
@@ -282,13 +291,27 @@ pub struct DiscImage {
     file: File,
 }
 
-impl DiscImage {
-    /// Open a CUE-described binary image or a directly supplied ISO/BIN/MDF.
+/// A selected data track, before requiring whole sectors for filesystem access.
+/// A volume header can be complete even when the rest of the track is not.
+pub struct DiscTrack {
+    image_path: PathBuf,
+    file: File,
+    layout: Layout,
+    // Filesystem access needs the entire range. A header only needs a known
+    // track-one boundary and enough physical bytes before it.
+    range: Result<TrackByteRange, Error>,
+    prefix_end: Option<u64>,
+}
+
+impl DiscTrack {
+    /// Open the first data track of a CUE sheet or a directly supplied image.
+    /// Errors confined to later tracks or a missing tail are reported by
+    /// [`Self::into_image`] when sector zero can still be read safely.
     ///
     /// # Errors
     ///
     /// Returns an error for unreadable files, malformed or unsupported CUE
-    /// sheets, unrecognizable layouts, or truncated/misaligned sector ranges.
+    /// sheets, unrecognizable layouts, or track bounds outside the image.
     pub fn open(input: &Path) -> Result<Self, Error> {
         if input
             .extension()
@@ -344,7 +367,7 @@ impl DiscImage {
                 }
             }
 
-            let (media_index, track_index, layout) = selected.ok_or_else(|| {
+            let (media_index, track_index, mut layout) = selected.ok_or_else(|| {
                 in_cue(Error::new(
                     ErrorKind::Unsupported,
                     "CUE sheet contains no data TRACK",
@@ -363,22 +386,58 @@ impl DiscImage {
             }
 
             let image = media.resolve_path(input);
-            let file = File::open(&image).map_err(|error| {
+            let mut file = File::open(&image).map_err(|error| {
                 Error::io(format!("cannot open image {}", image.display()), error)
             })?;
             let size = file
                 .metadata()
                 .map_err(|error| Error::io(format!("cannot stat {}", image.display()), error))?
                 .len();
-            let range = track_byte_range(&media.tracks, track_index, size).map_err(in_cue)?;
+            let track = &media.tracks[track_index];
+            let track_one = media_index == 0 && track_index == 0 && track.number == 1;
+            if track_one
+                && layout.sector_size != SUBCHANNEL_SECTOR
+                && earliest_frame(track).map_err(in_cue)? == 0
+            {
+                let toc = program_frame(track).map_err(in_cue)? + 16;
+                let next = media
+                    .tracks
+                    .get(1)
+                    .map(earliest_frame)
+                    .transpose()
+                    .map_err(in_cue)?;
+                // Don't let sync-like bytes from an audio track override a
+                // short data track's declared framing.
+                let limit = next.map_or(size, |end| size.min(end * layout.sector_size as u64));
+                if let Some(detected) = Self::probe_cd_layout(&mut file, &image, limit, toc)? {
+                    layout = detected;
+                }
+            }
 
-            Self::finish(
-                &image,
+            let range =
+                track_byte_range(&media.tracks, track_index, layout, size).map_err(in_cue)?;
+            let prefix_end = (track_one && range.stored_start == 0).then_some(range.end.min(size));
+            let range = if let Some(error) = cue.tail_error {
+                Err(in_cue(error))
+            } else if range.end > size {
+                Err(in_cue(Error::new(
+                    ErrorKind::Truncated,
+                    format!(
+                        "CUE TRACK {:02} ends at {}, but its file has {size} bytes",
+                        track.number, range.end
+                    ),
+                )))
+            } else {
+                Ok(range)
+            };
+
+            Ok(Self {
+                image_path: image,
                 file,
-                size,
                 layout,
-                Some((range.program_start, range.end - range.program_start)),
-            )
+                range,
+                prefix_end,
+            })
         } else {
             let mut file = File::open(input).map_err(|error| {
                 Error::io(format!("cannot open image {}", input.display()), error)
@@ -389,52 +448,111 @@ impl DiscImage {
                 .len();
             let layout = Self::infer_layout(&mut file, input, size)?;
 
-            Self::finish(input, file, size, layout, None)
+            Ok(Self {
+                image_path: input.to_path_buf(),
+                file,
+                layout,
+                range: Ok(TrackByteRange {
+                    stored_start: 0,
+                    program_start: 0,
+                    end: size,
+                }),
+                prefix_end: Some(size),
+            })
         }
     }
 
-    fn finish(
-        image_path: &Path,
-        file: File,
-        size: u64,
-        layout: Layout,
-        data_range: Option<(u64, u64)>,
-    ) -> Result<Self, Error> {
-        let (data_start, data_bytes) = data_range.unwrap_or((0, size));
+    /// Read a user-data prefix at absolute sector zero, not relative to INDEX 01.
+    /// Returns `false` if sector zero does not belong to data track 1.
+    ///
+    /// # Errors
+    ///
+    /// The prefix must fit in one user-data sector and be present on disk.
+    pub fn read_track_one_prefix(&mut self, prefix: &mut [u8]) -> Result<bool, Error> {
+        let Some(end) = self.prefix_end else {
+            return Ok(false);
+        };
 
-        let data_end = data_start
-            .checked_add(data_bytes)
-            .ok_or_else(|| Error::new(ErrorKind::Malformed, "disc image byte range overflow"))?;
+        if prefix.len() > ISO_SECTOR {
+            return Err(Error::new(
+                ErrorKind::LimitExceeded,
+                "prefix exceeds one sector",
+            ));
+        }
 
-        if data_end > size {
+        let offset = self.layout.data_offset as u64;
+        if offset + prefix.len() as u64 > end {
+            return Err(Error::new(ErrorKind::Truncated, "truncated track 1 header"));
+        }
+
+        self.file
+            .seek(SeekFrom::Start(offset))
+            .and_then(|_| self.file.read_exact(prefix))
+            .map_err(|error| Error::io("cannot read track 1 header", error))?;
+        Ok(true)
+    }
+
+    /// Access the program area starting at INDEX 01 as whole sectors.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an invalid CUE tail, a range outside the media
+    /// file, or a program area ending partway through a sector.
+    pub fn into_image(self) -> Result<DiscImage, Error> {
+        let range = self.range?;
+        let data_bytes = range.end - range.program_start;
+        let sector_size = self.layout.sector_size as u64;
+        if !data_bytes.is_multiple_of(sector_size) {
             return Err(Error::new(
                 ErrorKind::Truncated,
                 format!(
-                    "{} has a truncated or misaligned {}-byte sector range",
-                    image_path.display(),
-                    layout.sector_size
+                    "{} has a truncated or misaligned {sector_size}-byte sector range",
+                    self.image_path.display()
                 ),
             ));
         }
 
-        if !data_bytes.is_multiple_of(layout.sector_size as u64) {
-            return Err(Error::new(
-                ErrorKind::Truncated,
-                format!(
-                    "{} has a truncated or misaligned {}-byte sector range",
-                    image_path.display(),
-                    layout.sector_size
-                ),
-            ));
-        }
-
-        Ok(Self {
-            image_path: image_path.to_path_buf(),
-            layout,
-            sector_count: data_bytes / layout.sector_size as u64,
-            data_start,
-            file,
+        Ok(DiscImage {
+            image_path: self.image_path,
+            layout: self.layout,
+            sector_count: data_bytes / sector_size,
+            data_start: range.program_start,
+            file: self.file,
         })
+    }
+
+    /// Stock rcheevos probes the descriptor at INDEX 01 + 16. Sync identifies
+    /// the stride; only an XA-positioned CD001 selects the 24-byte header.
+    fn probe_cd_layout(
+        file: &mut File,
+        path: &Path,
+        size: u64,
+        toc: u64,
+    ) -> Result<Option<Layout>, Error> {
+        let mut header = [0; 32];
+        if toc * RAW_SECTOR as u64 + header.len() as u64 > size {
+            return Ok(None);
+        }
+
+        for stride in [RAW_SECTOR, 2336, ISO_SECTOR] {
+            file.seek(SeekFrom::Start(toc * stride as u64))
+                .and_then(|_| file.read_exact(&mut header))
+                .map_err(|error| {
+                    Error::io(
+                        format!("cannot probe CD layout of {}", path.display()),
+                        error,
+                    )
+                })?;
+            if stride == ISO_SECTOR {
+                if &header[1..6] == b"CD001" {
+                    return Ok(Some(MODE1_2048));
+                }
+            } else if header[..12] == SYNC {
+                let offset = if &header[25..30] == b"CD001" { 24 } else { 16 };
+                return Ok(Some(Layout::data(stride, offset)));
+            }
+        }
+        Ok(None)
     }
 
     fn infer_layout(file: &mut File, path: &Path, size: u64) -> Result<Layout, Error> {
@@ -449,6 +567,10 @@ impl DiscImage {
                 ))
             }
         })?;
+
+        if let Some(layout) = Self::probe_cd_layout(file, path, size, 16)? {
+            return Ok(layout);
+        }
 
         if has_head && head[..12] == SYNC {
             let layouts = match head[15] {
@@ -513,6 +635,18 @@ impl DiscImage {
                 Ok(signature == *b"CD001")
             })
             .map_err(|error| Error::io("cannot probe ISO signature", error))
+    }
+}
+
+impl DiscImage {
+    /// Open a CUE-described binary image or a directly supplied ISO/BIN/MDF.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for unreadable files, malformed or unsupported CUE
+    /// sheets, unrecognizable layouts, or truncated/misaligned sector ranges.
+    pub fn open(input: &Path) -> Result<Self, Error> {
+        DiscTrack::open(input)?.into_image()
     }
 
     /// Read the user data of one logical sector.
@@ -668,7 +802,13 @@ mod tests {
 
     fn ranges(cue: &str, selected: usize, file_size: u64) -> Result<TrackByteRange, Error> {
         let sheet = CueSheet::parse(cue.as_bytes()).expect("CUE sheet parses");
-        track_byte_range(&sheet.files[0].tracks, selected, file_size)
+        let tracks = &sheet.files[0].tracks;
+        track_byte_range(
+            tracks,
+            selected,
+            known_layout(&tracks[selected])?,
+            file_size,
+        )
     }
 
     fn raw_payload_byte(logical_sector: usize, byte: usize) -> u8 {
@@ -751,8 +891,8 @@ mod tests {
     fn short_or_misaligned_final_tracks_are_truncated() {
         let cue = "FILE \"disc.bin\" BINARY\nTRACK 01 MODE2/2352\nINDEX 01 00:00:02\n";
 
-        for file_size in [RAW_SECTOR as u64, 3 * RAW_SECTOR as u64 + 1] {
-            let error = match ranges(cue, 0, file_size) {
+        for file_size in [RAW_SECTOR, 3 * RAW_SECTOR + 1] {
+            let error = match open_cue("short-or-misaligned", cue, file_size) {
                 Err(error) => error,
                 Ok(_) => panic!("{file_size}-byte track unexpectedly accepted"),
             };

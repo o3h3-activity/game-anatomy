@@ -118,9 +118,10 @@ impl MediaFile {
     }
 }
 
-#[derive(Clone)]
 pub(crate) struct CueSheet {
     pub(crate) files: Vec<MediaFile>,
+    // A later track may be broken even though sector zero is fully described.
+    pub(crate) tail_error: Option<Error>,
 }
 
 impl CueSheet {
@@ -136,22 +137,18 @@ impl CueSheet {
 
         let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
         let mut parser = Parser::default();
-        let mut line_number = 0usize;
-
-        for physical_line in bytes.split(|byte| *byte == b'\n') {
-            // CRLF ends one line; any other CR also terminates a directive
-            // (classic Mac line endings).
-            let physical_line = physical_line.strip_suffix(b"\r").unwrap_or(physical_line);
-
-            for line in physical_line.split(|byte| *byte == b'\r') {
-                line_number += 1;
-                parser
-                    .directive(trim_ascii(line))
-                    .map_err(|error| error.with_context(format!("CUE line {line_number}")))?;
+        let tail_error = match parser.parse_lines(bytes) {
+            Ok(()) => None,
+            Err(error) if error.kind() == ErrorKind::Malformed && parser.past_first_track() => {
+                Some(error)
             }
-        }
+            Err(error) => return Err(error),
+        };
 
-        parser.finish()
+        Ok(Self {
+            files: parser.files,
+            tail_error,
+        })
     }
 }
 
@@ -163,6 +160,34 @@ struct Parser {
 }
 
 impl Parser {
+    fn past_first_track(&self) -> bool {
+        self.files.first().is_some_and(|file| {
+            (self.files.len() > 1 || file.tracks.len() > 1)
+                && file
+                    .tracks
+                    .first()
+                    .is_some_and(|track| track.number == 1 && track.program_index().is_some())
+        })
+    }
+
+    fn parse_lines(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        let mut line_number = 0usize;
+
+        for physical_line in bytes.split(|byte| *byte == b'\n') {
+            // CRLF ends one line; any other CR also terminates a directive
+            // (classic Mac line endings).
+            let physical_line = physical_line.strip_suffix(b"\r").unwrap_or(physical_line);
+
+            for line in physical_line.split(|byte| *byte == b'\r') {
+                line_number += 1;
+                self.directive(trim_ascii(line))
+                    .map_err(|error| error.with_context(format!("CUE line {line_number}")))?;
+            }
+        }
+
+        self.validate()
+    }
+
     fn directive(&mut self, line: &[u8]) -> Result<(), Error> {
         let split = line
             .iter()
@@ -260,7 +285,7 @@ impl Parser {
         Ok(())
     }
 
-    fn finish(self) -> Result<CueSheet, Error> {
+    fn validate(&self) -> Result<(), Error> {
         if self.files.iter().all(|file| file.tracks.is_empty()) {
             return Err(Error::new(
                 ErrorKind::Malformed,
@@ -277,7 +302,7 @@ impl Parser {
             }
         }
 
-        Ok(CueSheet { files: self.files })
+        Ok(())
     }
 }
 
