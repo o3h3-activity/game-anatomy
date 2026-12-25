@@ -15,6 +15,7 @@ mod ps1;
 mod ps2;
 mod psp;
 mod snes;
+mod upstream;
 mod wii;
 
 use std::path::Path;
