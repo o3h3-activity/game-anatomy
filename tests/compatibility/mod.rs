@@ -15,6 +15,7 @@ mod playlists;
 mod ps1;
 mod ps2;
 mod psp;
+mod sega_8bit;
 mod snes;
 mod upstream;
 mod wii;
