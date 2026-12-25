@@ -66,7 +66,9 @@ fn inspect(
         FileSelection::Nes { header } => {
             return nes::hash_nes(&mut file, size, header, include_metadata, standalone);
         }
-        FileSelection::Snes => return snes::hash_snes(&mut file, size, include_metadata),
+        FileSelection::Snes => {
+            return snes::hash_snes(&mut file, size, include_metadata, standalone);
+        }
 
         FileSelection::Nintendo(format) => {
             // On ISO, PlayStation and Saturn precede Nintendo disc magic.
@@ -83,7 +85,6 @@ fn inspect(
 
             return gamecube_wii::hash(&mut file, size, format);
         }
-
         FileSelection::Optical => {}
     }
 
