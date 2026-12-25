@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare synthetic fixtures and optional local NES/DS/IMG files against pinned rcheevos."""
+"""Compare synthetic fixtures and optional local game files against pinned rcheevos."""
 
 import argparse
 import hashlib
@@ -125,6 +125,42 @@ def compare_nds(directory, reference, cli):
     print(f"Nintendo DS: {len(images)}/{len(images)} local ROMs match (auto and explicit)", flush=True)
 
 
+def compare_atari2600(directory, reference, cli):
+    images = sorted(
+        path for path in directory.rglob("*")
+        if path.is_file() and path.suffix.lower() in (".a26", ".bin", ".rom", "")
+    )
+
+    if not images:
+        raise SystemExit(f"No Atari 2600 ROMs found in {directory}")
+
+    automatic = 0
+    for image in images:
+        expected = subprocess.check_output([str(reference), "25", str(image)], text=True).strip()
+        commands = [
+            ("Rust explicit", [str(cli), "--platform", "atari2600", "--", str(image)]),
+        ]
+
+        # Only .a26 identifies the platform. The C iterator can also return a
+        # generic digest for .rom and small .bin files without identifying them.
+        suffix = image.suffix.lower()
+        if suffix in (".a26", ".rom") or (suffix == ".bin" and image.stat().st_size <= 32 * 1024 * 1024):
+            commands.append(("rcheevos auto", [str(reference), "0", str(image)]))
+        if suffix == ".a26":
+            commands.append(("Rust auto", [str(cli), "--", str(image)]))
+            automatic += 1
+
+        for label, command in commands:
+            actual = subprocess.check_output(command, text=True).strip()
+            if actual != expected:
+                raise SystemExit(f"{image}: {label}: {actual} != rcheevos Atari 2600: {expected}")
+
+    print(
+        f"Atari 2600: {len(images)}/{len(images)} local ROMs match (explicit; {automatic} also automatic)",
+        flush=True,
+    )
+
+
 def compare_img(directory, reference, cli):
     images = sorted(
         path for path in directory.rglob("*")
@@ -158,6 +194,10 @@ def main():
     parser.add_argument("--nes-dir", type=Path, help="Also compare every .nes/.fds ROM in this directory")
     parser.add_argument("--nds-dir", type=Path, help="Also compare every .nds ROM in this directory")
     parser.add_argument("--img-dir", type=Path, help="Also compare every .img file using the automatic fallback")
+    parser.add_argument(
+        "--atari2600-dir", type=Path,
+        help="Also compare .a26, .bin, .rom and extensionless files in an Atari 2600 ROM directory",
+    )
 
     args = parser.parse_args()
 
@@ -175,7 +215,7 @@ def main():
         env={**os.environ, "RCHEEVOS_REFERENCE": str(binary)},
     )
 
-    if args.nes_dir is not None or args.nds_dir is not None or args.img_dir is not None:
+    if any((args.nes_dir, args.nds_dir, args.img_dir, args.atari2600_dir)):
         cli = build_cli()
 
     if args.nes_dir is not None:
@@ -186,6 +226,9 @@ def main():
 
     if args.img_dir is not None:
         compare_img(args.img_dir.resolve(), binary, cli)
+
+    if args.atari2600_dir is not None:
+        compare_atari2600(args.atari2600_dir.resolve(), binary, cli)
 
 
 if __name__ == "__main__":
