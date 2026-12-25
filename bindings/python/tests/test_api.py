@@ -83,6 +83,18 @@ class ApiTests(unittest.TestCase):
                     },
                 )
 
+    def test_optional_cartridge_serial_does_not_change_checksum_scope(self):
+        image = bytearray(0x150)
+        image[0x13F:0x144] = b"APCJ\x80"
+
+        game = self.path.with_suffix(".gbc")
+        game.write_bytes(image)
+        info = game_anatomy.game_info(game)
+
+        self.assertEqual(info["serial"], "APCJ")
+        self.assertEqual(info["identity_md5"], hashlib.md5(image).hexdigest())
+        self.assertEqual(info["file_crc32"], f"{zlib.crc32(image):08x}")
+
     def test_raw_cartridges_hash_all_bytes_by_extension_or_selector(self):
         for extension, selector, console_id in (
             (".A26", "atari2600", 25),
@@ -132,6 +144,7 @@ class ApiTests(unittest.TestCase):
     def test_gamecube_pathlike_hash_and_metadata(self):
         disc = self.path.with_name("ゲームキューブ.iso")
         image = bytearray(0x3104)
+        image[:6] = b"GABE01"
         image[0x1C:0x20] = b"\xC2\x33\x9F\x3D"
         image[0x420:0x424] = (0x3000).to_bytes(4, "big")
         image[0x3000:0x3004] = (0x3100).to_bytes(4, "big")
@@ -141,7 +154,7 @@ class ApiTests(unittest.TestCase):
 
         expected = {
             "platform": "gamecube",
-            "serial": None,
+            "serial": "GABE01",
             "identity_md5": hashlib.md5(image[:0x2460] + b"CODE").hexdigest(),
             "retroachievements_platform_id": 16,
         }
