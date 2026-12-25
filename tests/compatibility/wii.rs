@@ -426,9 +426,11 @@ fn wad_allows_zero_contents_and_empty_content() {
 fn wad_uses_both_content_count_bytes_and_keeps_aligned_sections_in_order() {
     const COUNT: u16 = 256;
     const TMD: usize = 0x40;
+
     let tmd_len = 0x1e4 + usize::from(COUNT) * 0x24;
     let content = TMD + tmd_len.next_multiple_of(64);
     let mut bytes = vec![0; content + usize::from(COUNT) * 64];
+
     bytes[4..8].copy_from_slice(b"Is\0\0");
     put32(&mut bytes, 0x14, tmd_len as u32);
     bytes[TMD + 0x1de..TMD + 0x1e0].copy_from_slice(&COUNT.to_be_bytes());
@@ -436,6 +438,7 @@ fn wad_uses_both_content_count_bytes_and_keeps_aligned_sections_in_order() {
     for index in 0..COUNT {
         let i = usize::from(index);
         let record = TMD + 0x1e4 + i * 0x24;
+
         // Content indices descend; physical records, not indices, set hash order.
         bytes[record + 4..record + 6].copy_from_slice(&(COUNT - 1 - index).to_be_bytes());
         put32(&mut bytes, record + 12, if i % 2 == 0 { 64 } else { 16 });
@@ -444,9 +447,12 @@ fn wad_uses_both_content_count_bytes_and_keeps_aligned_sections_in_order() {
 
     let mut md5 = Md5::new();
     md5.update(&bytes[TMD..content]);
-    for pair in bytes[content..].chunks_exact(128) {
-        md5.update(&pair[..80]); // 64 bytes, then 16 bytes, then 48 bytes of padding
+
+    // Each pair holds 64 + 16 content bytes followed by 48 bytes of padding.
+    for pair in bytes[content..].as_chunks::<128>().0 {
+        md5.update(&pair[..80]);
     }
+
     let fixture = write_bytes("wad", &bytes);
     check_wii(fixture.path(), &hex::encode(md5.finalize()));
 }
