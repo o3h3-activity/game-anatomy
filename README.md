@@ -45,31 +45,31 @@ info = game_info("game.iso", platform="ps2")
 
 ## Platforms compatibility TODO
 
-9,327 of 12,339 games with achievements are supported:
+9,577 of 12,433 games with achievements are supported:
 ```text
-███████████████▏░░░░ 75.6%
+███████████████▍░░░░ 77.0%
 ```
 
 | TODO | Platform (RA ID) | Games with achievements |
 | --- | --- | ---: |
-| [x] | SNES / Super Famicom (3) | [1,205](https://retroachievements.org/system/3-snes-super-famicom/games) |
-| [x] | NES / Famicom (7) | [1,137](https://retroachievements.org/system/7-nes-famicom/games) |
-| [x] | PlayStation 2 (21) | [976](https://retroachievements.org/system/21-playstation-2/games) |
-| [x] | PlayStation (12) | [931](https://retroachievements.org/system/12-playstation/games) |
-| [x] | Game Boy Advance (5) | [797](https://retroachievements.org/system/5-game-boy-advance/games) |
-| [x] | Nintendo DS (18) | [704](https://retroachievements.org/system/18-nintendo-ds/games) |
-| [x] | Mega Drive / Genesis (1) | [622](https://retroachievements.org/system/1-genesis-mega-drive/games) |
-| [x] | Arcade (27) | [547](https://retroachievements.org/system/27-arcade/games) |
-| [x] | Nintendo 64 (2) | [521](https://retroachievements.org/system/2-nintendo-64/games) |
-| [x] | Game Boy (4) | [520](https://retroachievements.org/system/4-game-boy/games) |
+| [x] | SNES / Super Famicom (3) | [1,207](https://retroachievements.org/system/3-snes-super-famicom/games) |
+| [x] | NES / Famicom (7) | [1,138](https://retroachievements.org/system/7-nes-famicom/games) |
+| [x] | PlayStation 2 (21) | [984](https://retroachievements.org/system/21-playstation-2/games) |
+| [x] | PlayStation (12) | [932](https://retroachievements.org/system/12-playstation/games) |
+| [x] | Game Boy Advance (5) | [799](https://retroachievements.org/system/5-game-boy-advance/games) |
+| [x] | Nintendo DS (18) | [709](https://retroachievements.org/system/18-nintendo-ds/games) |
+| [x] | Mega Drive / Genesis (1) | [623](https://retroachievements.org/system/1-genesis-mega-drive/games) |
+| [x] | Arcade (27) | [551](https://retroachievements.org/system/27-arcade/games) |
+| [x] | Nintendo 64 (2) | [526](https://retroachievements.org/system/2-nintendo-64/games) |
+| [x] | Game Boy (4) | [522](https://retroachievements.org/system/4-game-boy/games) |
 | [x] | Game Boy Color (6) | [431](https://retroachievements.org/system/6-game-boy-color/games) |
-| [x] | PlayStation Portable (41) | [370](https://retroachievements.org/system/41-psp/games) |
-| [x] | Wii (19) | [310](https://retroachievements.org/system/19-wii/games) |
-| [x] | GameCube (16) | [256](https://retroachievements.org/system/16-gamecube/games) |
-| [ ] | Atari 2600 (25) | [212](https://retroachievements.org/system/25-atari-2600/games) |
+| [x] | PlayStation Portable (41) | [373](https://retroachievements.org/system/41-psp/games) |
+| [x] | Wii (19) | [313](https://retroachievements.org/system/19-wii/games) |
+| [x] | GameCube (16) | [257](https://retroachievements.org/system/16-gamecube/games) |
+| [x] | Atari 2600 (25) | [212](https://retroachievements.org/system/25-atari-2600/games) |
 | [ ] | Sega Saturn (39) | [187](https://retroachievements.org/system/39-saturn/games) |
 | [ ] | Master System (11) | [185](https://retroachievements.org/system/11-master-system/games) |
-| [ ] | Game Gear (15) | [167](https://retroachievements.org/system/15-game-gear/games) |
+| [ ] | Game Gear (15) | [168](https://retroachievements.org/system/15-game-gear/games) |
 | [ ] | Dreamcast (40) | [154](https://retroachievements.org/system/40-dreamcast/games) |
 | [ ] | PC Engine / TurboGrafx-16 (8) | [142](https://retroachievements.org/system/8-pc-engine-turbografx-16/games) |
 | [ ] | MSX (29) | [141](https://retroachievements.org/system/29-msx/games) |
@@ -85,6 +85,7 @@ info = game_info("game.iso", platform="ps2")
 | [ ] | Nintendo DSi (78) | [76](https://retroachievements.org/system/78-nintendo-dsi/games) |
 | [ ] | WASM-4 (72) | [65](https://retroachievements.org/system/72-wasm-4/games) |
 | [ ] | WonderSwan (53) | [60](https://retroachievements.org/system/53-wonderswan/games) |
+| [ ] | Standalone (102) | [55](https://retroachievements.org/system/102-standalone/games) |
 | [ ] | ColecoVision (44) | [49](https://retroachievements.org/system/44-colecovision/games) |
 | [ ] | Uzebox (80) | [47](https://retroachievements.org/system/80-uzebox/games) |
 | [ ] | Virtual Boy (28) | [45](https://retroachievements.org/system/28-virtual-boy/games) |
