@@ -3,6 +3,7 @@ use std::io::{Read, Seek};
 
 use md5::{Digest, Md5};
 
+use crate::serial::nintendo_game_code;
 use crate::stream::MAX_INPUT_BYTES;
 use crate::{ErrorKind, GameInfo, HashError, Platform};
 
@@ -20,6 +21,24 @@ fn reverse_words<const N: usize>(chunk: &mut [u8]) {
     for word in chunk.as_chunks_mut::<N>().0 {
         word.reverse();
     }
+}
+
+fn disk_game_code(chunk: &[u8], chunk_start: u64) -> Option<String> {
+    // SDK and MAME dumps store redundant Disk IDs in system blocks 14 and 15.
+    const SYSTEM_BLOCK_BYTES: u64 = 0x4d08;
+
+    [14, 15].into_iter().find_map(|block| {
+        let block_start = block * SYSTEM_BLOCK_BYTES;
+        let offset = block_start.checked_sub(chunk_start)? as usize;
+        let code = chunk.get(offset..offset + 4)?;
+
+        // D is a standalone disk; E is the disk half of an expandable game.
+        if !matches!(code[0], b'D' | b'E') {
+            return None;
+        }
+
+        nintendo_game_code(code)
+    })
 }
 
 pub(crate) fn hash_n64(
@@ -40,6 +59,8 @@ pub(crate) fn hash_n64(
     let mut buffer = [0; CHUNK_BYTES];
     file.read_exact(&mut buffer[..1])
         .map_err(|error| HashError::io("cannot read Nintendo 64 byte-order marker", error))?;
+
+    let is_disk = matches!(buffer[0], 0xe8 | 0x22);
 
     let word_bytes = match buffer[0] {
         0x80 | 0xe8 | 0x22 => 1, // Native cartridge or disk: no conversion.
@@ -65,6 +86,7 @@ pub(crate) fn hash_n64(
 
     let mut md5 = Md5::new();
     let mut crc32 = include_metadata.then(crc32fast::Hasher::new);
+    let mut serial = None;
 
     let scan_size = if include_metadata {
         size
@@ -94,6 +116,15 @@ pub(crate) fn hash_n64(
                 _ => {}
             }
 
+            // Cartridge codes use the normalized byte order, unlike the file CRC.
+            if include_metadata && serial.is_none() {
+                if is_disk {
+                    serial = disk_game_code(chunk, position);
+                } else if position == 0 {
+                    serial = chunk.get(0x3b..0x3f).and_then(nintendo_game_code);
+                }
+            }
+
             md5.update(chunk);
         }
 
@@ -102,6 +133,6 @@ pub(crate) fn hash_n64(
 
     Ok(GameInfo {
         file_crc32: crc32.map(|crc32| hex::encode(crc32.finalize().to_be_bytes())),
-        ..Platform::Nintendo64.info(hex::encode(md5.finalize()), None)
+        ..Platform::Nintendo64.info(hex::encode(md5.finalize()), serial)
     })
 }

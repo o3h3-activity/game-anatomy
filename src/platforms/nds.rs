@@ -9,7 +9,7 @@ use crate::{ErrorKind, GameInfo, HashError, Platform};
 pub(crate) fn hash_nds(
     file: &mut File,
     file_size: u64,
-    include_crc32: bool,
+    include_metadata: bool,
 ) -> Result<GameInfo, HashError> {
     const BANNER_SIZE: usize = 0xa00;
 
@@ -104,19 +104,18 @@ pub(crate) fn hash_nds(
 
     md5.update(&buffer[..BANNER_SIZE]);
 
-    let file_crc32 = if include_crc32 {
-        Some(hash_file_crc32(
-            file,
-            file_size,
-            &mut buffer,
-            "Nintendo DS ROM",
-        )?)
+    let (file_crc32, serial) = if include_metadata {
+        // The CRC covers the wrapper too, but the game code belongs to the inner header.
+        let crc32 = hash_file_crc32(file, file_size, &mut buffer, "Nintendo DS ROM")?;
+        let game_code = crate::serial::nintendo_game_code(&header[0x0c..0x10]);
+
+        (Some(crc32), game_code)
     } else {
-        None
+        (None, None)
     };
 
     Ok(GameInfo {
         file_crc32,
-        ..Platform::NintendoDs.info(hex::encode(md5.finalize()), None)
+        ..Platform::NintendoDs.info(hex::encode(md5.finalize()), serial)
     })
 }

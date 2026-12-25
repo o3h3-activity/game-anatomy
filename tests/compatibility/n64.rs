@@ -25,15 +25,22 @@ const CART_MD5: &str = "06096d7ce21cb6bcde38391534c4eb91";
 
 #[test]
 fn upstream_n64_headers_select_byte_order_independently_of_filename() {
-    for (ext, header, expected, crc) in [
-        ("z64", Z64, CART_MD5, "d14dd308"),
-        ("v64", V64, CART_MD5, "8e8d0880"),
-        ("n64", N64, CART_MD5, "81fe4cee"),
-        ("n64", Z64, CART_MD5, "d14dd308"),
-        ("z64", N64, CART_MD5, "81fe4cee"),
-        ("ndd", NDD, "a698b32a52970d8a52a5a52c83acc2a9", "9237939d"),
+    for (ext, header, expected, crc, serial) in [
+        ("z64", Z64, CART_MD5, "d14dd308", Some("NSME")),
+        ("v64", V64, CART_MD5, "8e8d0880", Some("NSME")),
+        ("n64", N64, CART_MD5, "81fe4cee", Some("NSME")),
+        ("n64", Z64, CART_MD5, "d14dd308", Some("NSME")),
+        ("z64", N64, CART_MD5, "81fe4cee", Some("NSME")),
+        (
+            "ndd",
+            NDD,
+            "a698b32a52970d8a52a5a52c83acc2a9",
+            "9237939d",
+            None,
+        ),
     ] {
         let rom = write_bytes(ext, &hex::decode(header).unwrap());
+
         check_reference(rom.path(), "0", expected);
         assert_eq!(generate_hash(rom.path()).unwrap(), expected);
         assert_eq!(
@@ -43,10 +50,32 @@ fn upstream_n64_headers_select_byte_order_independently_of_filename() {
                 identity_md5: expected.into(),
                 file_crc32: Some(crc.into()),
                 file_md5: None,
-                serial: None,
+                serial: serial.map(str::to_owned),
             }
         );
     }
+}
+
+#[test]
+fn disk_id_comes_from_the_disk_blocks_not_the_cartridge_offset() {
+    const BLOCK_BYTES: u64 = 0x4d08;
+    let rom = write_bytes("ndd", &hex::decode(NDD).unwrap());
+
+    rom.overwrite(0x3b, b"NSME");
+    assert_eq!(game_info(rom.path()).unwrap().serial, None);
+
+    // Block 15 supplies the backup ID only while block 14 is blank.
+    rom.overwrite(15 * BLOCK_BYTES, b"DMPJ");
+    assert_eq!(
+        game_info(rom.path()).unwrap().serial.as_deref(),
+        Some("DMPJ")
+    );
+
+    rom.overwrite(14 * BLOCK_BYTES, b"EFZJ");
+    let info = game_info(rom.path()).unwrap();
+
+    assert_eq!(info.serial.as_deref(), Some("EFZJ"));
+    assert_eq!(info.identity_md5, generate_hash(rom.path()).unwrap());
 }
 
 #[test]

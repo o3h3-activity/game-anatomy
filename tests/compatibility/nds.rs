@@ -80,6 +80,27 @@ fn nds_hashes_header_arm_sections_and_banner_in_reference_order() {
 }
 
 #[test]
+fn game_code_comes_from_the_inner_ds_header() {
+    let mut rom = selected_sections_rom();
+    rom[0x0c..0x10].copy_from_slice(b"ADAE");
+
+    let mut wrapped = vec![0; 512];
+    wrapped[..4].copy_from_slice(&[0x2e, 0, 0, 0xea]);
+    wrapped[0x0c..0x10].copy_from_slice(b"FAKE");
+    wrapped[0xb0..0xb4].copy_from_slice(&[0x44, 0x46, 0x96, 0]);
+    wrapped.extend_from_slice(&rom);
+
+    for bytes in [&rom, &wrapped] {
+        let image = write_bytes("nds", bytes);
+        let info = game_info(image.path()).unwrap();
+
+        assert_eq!(info.serial.as_deref(), Some("ADAE"));
+        assert_eq!(info.identity_md5, generate_hash(image.path()).unwrap());
+        assert_eq!(info.file_crc32, Some(file_crc32(image.path())));
+    }
+}
+
+#[test]
 fn nds_supercard_signature_controls_unwrapping_and_relative_offsets() {
     let expected = "5e03551ee336bcfc7f35be92c6405ffa";
     let raw = selected_sections_rom();
