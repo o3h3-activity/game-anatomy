@@ -55,6 +55,7 @@ platform_catalog! {
     Nintendo64 => ("n64", "Nintendo 64", 2, ["z64", "v64", "n64", "ndd"]),
     Wii => ("wii", "Wii", 19, ["wad"]),
     GameCube => ("gamecube", "GameCube", 16, []),
+    Atari2600 => ("atari2600", "Atari 2600", 25, ["a26"]),
 }
 
 impl Platform {
@@ -164,6 +165,7 @@ mod tests {
             (Platform::Nintendo64, "n64", 2),
             (Platform::Wii, "wii", 19),
             (Platform::GameCube, "gamecube", 16),
+            (Platform::Atari2600, "atari2600", 25),
         ];
 
         assert_eq!(Platform::ALL.len(), expected.len());
@@ -176,6 +178,7 @@ mod tests {
 
         assert_eq!(Platform::Wii.display_name(), "Wii");
         assert_eq!(Platform::GameCube.display_name(), "GameCube");
+        assert_eq!(Platform::Atari2600.display_name(), "Atari 2600");
     }
 
     #[test]

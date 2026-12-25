@@ -2,8 +2,9 @@
 //!
 //! Supports PlayStation, PlayStation 2, PlayStation Portable, Super Nintendo / Super
 //! Famicom, NES / Famicom, Nintendo DS, Game Boy Advance, Game Boy Color, Game Boy,
-//! Mega Drive / Genesis, Arcade, Nintendo 64, Wii, and GameCube. The returned MD5
-//! identifies platform-selected content or an arcade set name, not necessarily the whole input file.
+//! Mega Drive / Genesis, Arcade, Nintendo 64, Wii, GameCube, and Atari 2600.
+//! The returned MD5 identifies platform-selected content or an arcade set name,
+//! not necessarily the whole input file.
 //!
 //! The command-line interface accepts one path and an optional `--platform` selector.
 //! Run `game-anatomy --help` for the catalog-derived list of selectors.
@@ -36,13 +37,14 @@
 //! platform applies to the resolved file, regardless of its filename hints.
 //!
 //! [`generate_hash`] and [`game_info`] use media contents or console-specific
-//! filename hints. Game Boy Advance `.gba`, Game Boy Color `.gbc`, and Game Boy `.gb`
-//! select distinct platforms but all hash the unmodified first 64 MiB (or the whole
-//! file if smaller), even if the bytes start with PSP's PBP signature.
+//! filename hints. Game Boy Advance `.gba`, Game Boy Color `.gbc`, Game Boy `.gb`,
+//! Mega Drive / Genesis `.md`/`.gen`/`.smd`, and Atari 2600 `.a26` hash the
+//! unmodified first 64 MiB (or the whole file if smaller), even if the bytes start
+//! with PSP's PBP signature. `.bin` alone does not select a platform; specify
+//! [`Platform::Atari2600`] for Atari 2600 `.bin` dumps.
 //! Nintendo DS `.nds`, NES `.nes`/`.fds`, and SNES
 //! `.bs`/`.fig`/`.sfc`/`.smc`/`.swc` select their respective hashers.
-//! Mega Drive / Genesis `.md`/`.gen`/`.smd` hash raw bytes; `.bin` alone does not
-//! select a platform. Nintendo 64 `.z64`/`.v64`/`.n64`/`.ndd` use the ROM's first
+//! Nintendo 64 `.z64`/`.v64`/`.n64`/`.ndd` use the ROM's first
 //! byte, not the extension, to determine byte order. Arcade `.zip`/`.7z` hash
 //! the name of an existing set, not the archive's bytes, prefixed by the FBNeo
 //! subsystem folder the set lives in however its path is spelled. Arcade `.neo`

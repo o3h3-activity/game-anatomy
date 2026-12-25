@@ -28,14 +28,18 @@ pub(crate) fn open(path: &Path) -> Result<(File, Metadata), HashError> {
     Ok((file, metadata))
 }
 
+/// Match rcheevos' literal suffix, including filenames like `.m3u` and `.zip`
+/// that `Path::extension` treats as extensionless.
+pub(crate) fn literal_extension(path: &Path) -> Option<&[u8]> {
+    let bytes = path.as_os_str().as_encoded_bytes();
+    Some(&bytes[bytes.iter().rposition(|&byte| byte == b'.')? + 1..])
+}
+
 pub(crate) fn resolve_playlists(input: &Path) -> Result<Cow<'_, Path>, HashError> {
     let mut input = Cow::Borrowed(input);
     let mut visited = None;
 
-    while input
-        .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("m3u"))
-    {
+    while literal_extension(&input).is_some_and(|ext| ext.eq_ignore_ascii_case(b"m3u")) {
         let canonical = input.canonicalize().map_err(|error| {
             HashError::io(format!("cannot open playlist {}", input.display()), error)
         })?;

@@ -1,7 +1,7 @@
 use std::fs::File;
 use std::path::Path;
 
-use crate::input::probe_magic;
+use crate::input::{literal_extension, probe_magic};
 use crate::media::TargetedIso;
 use crate::platforms::gamecube_wii::NintendoFormat;
 use crate::platforms::nes::NesHeader;
@@ -21,10 +21,7 @@ pub(crate) enum FileSelection {
 }
 
 pub(crate) fn hinted_platform(path: &Path) -> Option<Platform> {
-    // Match the literal suffix as rcheevos does. Even `.zip` is an Arcade
-    // input (with an empty set name); Path::extension treats it as extensionless.
-    let bytes = path.as_os_str().as_encoded_bytes();
-    let extension = &bytes[bytes.iter().rposition(|&byte| byte == b'.')? + 1..];
+    let extension = literal_extension(path)?;
 
     Platform::ALL.iter().copied().find(|platform| {
         platform
@@ -57,7 +54,8 @@ pub(crate) fn select_file(
             raw @ (Platform::GameBoyAdvance
             | Platform::GameBoyColor
             | Platform::GameBoy
-            | Platform::MegaDrive),
+            | Platform::MegaDrive
+            | Platform::Atari2600),
         ) => return Ok(FileSelection::RawCartridge(raw)),
         Some(Platform::Nintendo64) => return Ok(FileSelection::Nintendo64),
         Some(platform @ (Platform::GameCube | Platform::Wii)) => {
