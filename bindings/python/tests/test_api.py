@@ -83,23 +83,28 @@ class ApiTests(unittest.TestCase):
                     },
                 )
 
-    def test_atari2600_hashes_raw_bytes_by_extension_or_selector(self):
-        expected = {
-            "platform": "atari2600",
-            "serial": None,
-            "identity_md5": hashlib.md5(self.image).hexdigest(),
-            "file_crc32": f"{zlib.crc32(self.image):08x}",
-            "retroachievements_platform_id": 25,
-        }
-        for suffix, platform in ((".A26", None), (".bin", "atari2600")):
-            with self.subTest(suffix=suffix):
-                rom = self.path.with_suffix(suffix)
-                rom.write_bytes(self.image)
-                self.assertEqual(game_anatomy.game_info(rom, platform=platform), expected)
-                self.assertEqual(
-                    game_anatomy.generate_hash(rom, platform=platform),
-                    expected["identity_md5"],
-                )
+    def test_raw_cartridges_hash_all_bytes_by_extension_or_selector(self):
+        for extension, selector, console_id in (
+            (".A26", "atari2600", 25),
+            (".SmS", "sms", 11),
+            (".GG", "gg", 15),
+        ):
+            expected = {
+                "platform": selector,
+                "serial": None,
+                "identity_md5": hashlib.md5(self.image).hexdigest(),
+                "file_crc32": f"{zlib.crc32(self.image):08x}",
+                "retroachievements_platform_id": console_id,
+            }
+            for suffix, platform in ((extension, None), (".bin", selector)):
+                with self.subTest(suffix=suffix, platform=platform):
+                    rom = self.path.with_suffix(suffix)
+                    rom.write_bytes(self.image)
+                    self.assertEqual(game_anatomy.game_info(rom, platform=platform), expected)
+                    self.assertEqual(
+                        game_anatomy.generate_hash(rom, platform=platform),
+                        expected["identity_md5"],
+                    )
 
     def test_wii_pathlike_hash_and_metadata(self):
         wad = self.path.with_suffix(".wad")
