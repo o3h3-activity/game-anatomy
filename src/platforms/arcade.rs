@@ -35,7 +35,7 @@ const SUBSYSTEMS: &[&[u8]] = &[
     b"colecovision",
 ];
 
-pub(crate) fn hash_arcade(path: &Path) -> Result<GameInfo, HashError> {
+pub(crate) fn hash_arcade(path: &Path, include_metadata: bool) -> Result<GameInfo, HashError> {
     let resolved;
     let mut location = set_location(path.as_os_str().as_encoded_bytes());
 
@@ -67,7 +67,7 @@ pub(crate) fn hash_arcade(path: &Path) -> Result<GameInfo, HashError> {
     };
 
     if extension.is_some_and(|extension| extension.eq_ignore_ascii_case(b"neo")) {
-        return hash_neo_cart(path);
+        return hash_neo_cart(path, include_metadata);
     }
 
     // Only the name is hashed, but a mistyped path must not yield an identity.
@@ -126,9 +126,38 @@ fn set_location(path: &[u8]) -> (Option<&[u8]>, Option<&[u8]>) {
     (names.next(), names.next())
 }
 
-fn hash_neo_cart(path: &Path) -> Result<GameInfo, HashError> {
-    const HEADER_SIZE: u64 = 4096;
+const NEO_HEADER_BYTES: u64 = 4096;
 
+pub(crate) fn neo_serial(cart: &[u8]) -> Option<String> {
+    // NeoSD stores a 16-bit catalogue number in a 32-bit container field.
+    // Some converters leave it blank; the 68K program has its own copy.
+    let container_ngh = u32::from_le_bytes(cart[0x28..0x2c].try_into().unwrap());
+
+    let ngh = if (1..0xffff).contains(&container_ngh) {
+        container_ngh as u16
+    } else {
+        program_ngh(cart.get(NEO_HEADER_BYTES as usize..)?)?
+    };
+
+    // Catalogue numbers use hexadecimal digits: 0x0253 is displayed as 253.
+    Some(format!("{ngh:03X}"))
+}
+
+fn program_ngh(program: &[u8]) -> Option<u16> {
+    let header = program.get(0x100..0x10a)?;
+    let word = [header[8], header[9]];
+
+    // The signature tells us whether the program's 16-bit words were swapped.
+    let ngh = match &header[..8] {
+        b"EN-OEG\0O" => u16::from_le_bytes(word),
+        b"NEO-GEO\0" => u16::from_be_bytes(word),
+        _ => return None,
+    };
+
+    (ngh != 0 && ngh != u16::MAX).then_some(ngh)
+}
+
+fn hash_neo_cart(path: &Path, include_metadata: bool) -> Result<GameInfo, HashError> {
     let (mut file, metadata) = input::open(path)?;
 
     let mut magic = [0; 4];
@@ -144,14 +173,14 @@ fn hash_neo_cart(path: &Path) -> Result<GameInfo, HashError> {
 
     let size = metadata.len();
 
-    if size < HEADER_SIZE {
+    if size < NEO_HEADER_BYTES {
         return Err(HashError::new(
             ErrorKind::TruncatedContent,
             "Neo Geo cart header is shorter than 4096 bytes",
         ));
     }
 
-    if size == HEADER_SIZE {
+    if size == NEO_HEADER_BYTES {
         return Err(HashError::new(
             ErrorKind::MissingContent,
             "Neo Geo cart has no ROM payload",
@@ -163,8 +192,8 @@ fn hash_neo_cart(path: &Path) -> Result<GameInfo, HashError> {
         Platform::Arcade,
         "Neo Geo cart",
         size,
-        HEADER_SIZE..size.min(HEADER_SIZE + MAX_INPUT_BYTES),
-        false,
+        NEO_HEADER_BYTES..size.min(NEO_HEADER_BYTES + MAX_INPUT_BYTES),
+        include_metadata,
         false,
     )
 }

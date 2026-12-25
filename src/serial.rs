@@ -1,5 +1,126 @@
 use std::io::{self, Read, Seek, SeekFrom};
 
+use crate::Platform;
+use crate::platforms::{arcade, mega_drive, nes, snes};
+
+/// Only SNES headers can fall beyond the first 64 KiB of a streamed cartridge.
+pub(crate) fn cartridge_serial(
+    platform: Platform,
+    chunk: &[u8],
+    chunk_start: u64,
+    payload_start: u64,
+) -> Option<String> {
+    match platform {
+        Platform::SuperNintendo => snes::serial(chunk, chunk_start, payload_start),
+        _ if chunk_start != 0 => None,
+
+        Platform::NintendoEntertainmentSystem => nes::fds_serial(chunk),
+        Platform::GameBoyAdvance => nintendo_game_code(chunk.get(0xac..0xb0)?),
+        Platform::GameBoy | Platform::GameBoyColor => game_boy_serial(chunk),
+
+        Platform::MegaDrive => mega_drive::serial(chunk),
+        Platform::MasterSystem | Platform::GameGear => sega_8bit_serial(chunk),
+        Platform::Arcade => arcade::neo_serial(chunk),
+        _ => None,
+    }
+}
+
+/// Nintendo game codes occupy the entire field. An all-zero code is a placeholder.
+pub(crate) fn nintendo_game_code(field: &[u8]) -> Option<String> {
+    let valid_characters = field
+        .iter()
+        .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit());
+
+    if !valid_characters || field.iter().all(|&byte| byte == b'0') {
+        return None;
+    }
+
+    Some(str::from_utf8(field).ok()?.to_owned())
+}
+
+fn game_boy_serial(rom: &[u8]) -> Option<String> {
+    // Older cartridges can use the entire area through 0x143 for the title.
+    let cgb_flag = *rom.get(0x143)?;
+
+    if !matches!(cgb_flag, 0x00 | 0x80 | 0xc0) {
+        return None;
+    }
+
+    // Without NUL padding after the title, require the new licensee format
+    // before treating the last four characters as a separate game code.
+    if rom[0x13e] != 0 {
+        let licensee = rom.get(0x144..0x146)?;
+
+        if rom.get(0x14b) != Some(&0x33) || !licensee.iter().all(u8::is_ascii_alphanumeric) {
+            return None;
+        }
+    }
+
+    nintendo_game_code(&rom[0x13f..0x143])
+}
+
+/// Strip field padding, preserving punctuation, internal spaces and revision text.
+pub(crate) fn sega_product_number(field: &[u8]) -> Option<String> {
+    let number = str::from_utf8(field).ok()?.trim_matches([' ', '\0']);
+
+    if !number
+        .bytes()
+        .all(|byte| byte.is_ascii_graphic() || byte == b' ')
+    {
+        return None;
+    }
+
+    let has_identifier = number
+        .bytes()
+        .any(|byte| byte.is_ascii_alphanumeric() && byte != b'0');
+
+    has_identifier.then(|| number.to_owned())
+}
+
+fn sega_8bit_serial(rom: &[u8]) -> Option<String> {
+    let header = sega_8bit_header(rom)?;
+
+    // The high nibble is a binary prefix (A means 10), not a decimal digit.
+    // The low nibble holds the revision and is not part of the product code.
+    let mut number = u32::from(header[14] >> 4);
+
+    // The remaining four digits are packed decimal, least significant pair first.
+    for packed_digits in [header[13], header[12]] {
+        let tens = packed_digits >> 4;
+        let ones = packed_digits & 0x0f;
+
+        if tens > 9 || ones > 9 {
+            return None;
+        }
+
+        number = number * 100 + u32::from(tens * 10 + ones);
+    }
+
+    (number != 0).then(|| format!("{number:04}"))
+}
+
+fn sega_8bit_header(rom: &[u8]) -> Option<&[u8]> {
+    // Follow the BIOS search order, then retry after a 512-byte copier prefix.
+    for prefix_len in [0, 512] {
+        for boundary in [32 * 1024, 16 * 1024, 8 * 1024] {
+            let end = prefix_len + boundary;
+
+            if let Some(header) = rom.get(end - 16..end)
+                && header.starts_with(b"TMR SEGA")
+            {
+                return Some(header);
+            }
+        }
+    }
+
+    None
+}
+
+/// Returns the final boot filename component without interpreting it.
+pub(crate) fn console_serial(name: &str) -> Option<String> {
+    name.rsplit(['/', '\\']).next().map(str::to_owned)
+}
+
 const MAX_SFO_BYTES: u64 = 64 * 1024 * 1024;
 const SFO_HEADER_SIZE: usize = 20;
 const SFO_ENTRY_SIZE: usize = 16;
@@ -8,11 +129,6 @@ const SFO_KEY_WINDOW_SIZE: usize = 256;
 const SFO_STRING_FORMAT: u16 = 0x0204;
 const PBP_HEADER_SIZE: usize = 40;
 const DISC_ID_KEY: &[u8] = b"DISC_ID\0";
-
-/// Returns the final boot filename component without interpreting it.
-pub(crate) fn console_serial(name: &str) -> Option<String> {
-    name.rsplit(['/', '\\']).next().map(str::to_owned)
-}
 
 /// Extracts the raw `DISC_ID` string from a PARAM.SFO reader.
 pub(crate) fn sfo_serial(

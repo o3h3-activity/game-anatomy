@@ -4,28 +4,33 @@ use std::ops::Range;
 
 use md5::{Digest, Md5};
 
-use crate::{GameInfo, HashError, Platform};
+use crate::{GameInfo, HashError, Platform, serial};
 
 pub(crate) const MAX_INPUT_BYTES: u64 = 64 * 1024 * 1024;
+
 /// Largest standalone cartridge ROM, header included, whose whole-file MD5 is reported.
 pub(crate) const MAX_FILE_MD5_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Hashes the identity range and, when requested, the complete file in one pass.
 ///
-/// `include_crc32` and `include_file_md5` each stream every byte of the
-/// `file_size`-byte file; the MD5 is reported only when the read ends exactly at
-/// EOF, so a file that grew while being read yields no whole-file MD5.
+/// Metadata includes the header even when excluded from the identity. Neo Geo
+/// carts have no whole-file checksums, so still stop at the identity cap.
+/// Whole-file MD5 is reported only when the read ends exactly at EOF.
 pub(crate) fn hash_cartridge_file<R: Read + Seek>(
     file: &mut R,
     platform: Platform,
     label: &str,
     file_size: u64,
     identity_range: Range<u64>,
-    include_crc32: bool,
+    include_metadata: bool,
     include_file_md5: bool,
 ) -> Result<GameInfo, HashError> {
+    let include_crc32 = include_metadata && platform != Platform::Arcade;
+
     let (scope, mut position, end) = if include_crc32 || include_file_md5 {
         ("complete", 0, file_size)
+    } else if include_metadata {
+        ("selected", 0, identity_range.end)
     } else {
         ("selected", identity_range.start, identity_range.end)
     };
@@ -38,6 +43,7 @@ pub(crate) fn hash_cartridge_file<R: Read + Seek>(
     let mut md5 = Md5::new();
     let mut crc32 = include_crc32.then(crc32fast::Hasher::new);
     let mut file_md5 = include_file_md5.then(Md5::new);
+    let mut serial = None;
 
     let mut buffer = [0; 64 * 1024];
 
@@ -52,6 +58,10 @@ pub(crate) fn hash_cartridge_file<R: Read + Seek>(
         })?;
 
         let chunk = &buffer[..wanted];
+
+        if include_metadata && serial.is_none() {
+            serial = serial::cartridge_serial(platform, chunk, position, identity_range.start);
+        }
 
         if let Some(crc32) = &mut crc32 {
             crc32.update(chunk);
@@ -81,7 +91,7 @@ pub(crate) fn hash_cartridge_file<R: Read + Seek>(
     Ok(GameInfo {
         file_crc32: crc32.map(|crc32| hex::encode(crc32.finalize().to_be_bytes())),
         file_md5,
-        ..platform.info(hex::encode(md5.finalize()), None)
+        ..platform.info(hex::encode(md5.finalize()), serial)
     })
 }
 

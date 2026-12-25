@@ -28,6 +28,23 @@ impl NesHeader {
     }
 }
 
+pub(crate) fn fds_serial(rom: &[u8]) -> Option<String> {
+    // A raw disk side starts directly with the disk info block. Only fwNES
+    // dumps have a separate 16-byte container header.
+    let side = if rom.starts_with(b"FDS\x1a") {
+        rom.get(HEADER_BYTES as usize..)?
+    } else {
+        rom
+    };
+
+    if !side.starts_with(b"\x01*NINTENDO-HVC*") {
+        return None;
+    }
+
+    // The licensee precedes the three-letter game code; the type follows it.
+    crate::serial::nintendo_game_code(side.get(0x10..0x13)?)
+}
+
 /// Hashes an NES input; `standalone` marks a directly named regular file.
 ///
 /// With metadata, a standalone headered cartridge dump within

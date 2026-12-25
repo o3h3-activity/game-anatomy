@@ -135,19 +135,27 @@ fn sega_header_location_and_region_do_not_select_or_trim_the_rom() {
 fn sega_header_fields_are_identity_bytes() {
     for (size, region_size) in [(8192, 0x4a), (16384, 0x6b), (32768, 0x4c)] {
         let mut image = sega_rom(size, region_size);
-        // Change one field at a time, including the two nibbles of the last byte.
-        for (field, mask) in [
-            (0, 1),     // signature
-            (8, 1),     // reserved
-            (10, 1),    // checksum
-            (12, 1),    // product code
-            (14, 1),    // version
-            (15, 0x20), // region
-            (15, 1),    // declared size
+
+        // Every mutation changes the hash, but only one sets a product code.
+        for (field, mask, serial) in [
+            (0, 1, None),          // signature
+            (8, 1, None),          // reserved
+            (10, 1, None),         // checksum
+            (12, 1, Some("0001")), // product code
+            (14, 1, None),         // version
+            (15, 0x20, None),      // region
+            (15, 1, None),         // declared size
         ] {
             let offset = size - 16 + field;
             image[offset] ^= mask;
-            check_both_extensions(&image);
+
+            for (platform, extension) in SYSTEMS {
+                let mut expected = raw_info(platform, &image);
+                expected.serial = serial.map(str::to_owned);
+
+                check_auto(write_bytes(extension, &image).path(), &expected);
+            }
+
             image[offset] ^= mask;
         }
     }

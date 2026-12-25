@@ -16,17 +16,38 @@ pub(crate) fn probe(file: &mut File, file_size: u64) -> Result<bool, HashError> 
     has_snes_header(file, range.start, range.end - range.start)
 }
 
-fn has_snes_header(file: &mut File, start: u64, size: u64) -> Result<bool, HashError> {
-    // Content probe for inputs without a SNES-specific extension or selection.
-    // Slow/FastROM share mapping modes after masking bit 4.
-    const HEADERS: [(u64, &[u8]); 4] = [
-        (0x7fc0, &[0x20, 0x22, 0x23]),
-        (0xffc0, &[0x21, 0x2a]),
-        (0x407fc0, &[0x20, 0x22, 0x23]),
-        (0x40ffc0, &[0x25]),
-    ];
+// Title offset within the ROM payload and the mapping modes valid there.
+const HEADER_LAYOUTS: [(u64, &[u8]); 4] = [
+    (0x7fc0, &[0x20, 0x22, 0x23]),
+    (0xffc0, &[0x21, 0x2a]),
+    (0x407fc0, &[0x20, 0x22, 0x23]),
+    (0x40ffc0, &[0x25]),
+];
 
-    for (offset, modes) in HEADERS {
+fn matches_mapping(header: &[u8], modes: &[u8]) -> bool {
+    // Bit 4 selects FastROM or SlowROM without changing the mapping.
+    modes.contains(&(header[0x15] & 0xef))
+}
+
+pub(crate) fn serial(chunk: &[u8], chunk_start: u64, payload_start: u64) -> Option<String> {
+    // The extension precedes the standard header. Both fit in the same
+    // 64 KiB chunk at every supported offset, even with a copier prefix.
+    HEADER_LAYOUTS.iter().find_map(|&(title_offset, modes)| {
+        let extension_start = payload_start + title_offset - 16;
+        let start = extension_start.checked_sub(chunk_start)? as usize;
+        let (extension, header) = chunk.get(start..start + 16 + 64)?.split_at(16);
+
+        // Only developer ID 0x33 marks the preceding bytes as an extension.
+        if header[0x1a] != 0x33 || !matches_mapping(header, modes) {
+            return None;
+        }
+
+        crate::serial::nintendo_game_code(&extension[2..6])
+    })
+}
+
+fn has_snes_header(file: &mut File, start: u64, size: u64) -> Result<bool, HashError> {
+    for (offset, modes) in HEADER_LAYOUTS {
         if offset + 64 > size {
             continue;
         }
@@ -40,10 +61,7 @@ fn has_snes_header(file: &mut File, start: u64, size: u64) -> Result<bool, HashE
         let checksum = u16::from_le_bytes([header[0x1e], header[0x1f]]);
         let reset = u16::from_le_bytes([header[0x3c], header[0x3d]]);
 
-        if modes.contains(&(header[0x15] & 0xef))
-            && checksum ^ complement == 0xffff
-            && reset >= 0x8000
-        {
+        if matches_mapping(&header, modes) && checksum ^ complement == 0xffff && reset >= 0x8000 {
             return Ok(true);
         }
     }

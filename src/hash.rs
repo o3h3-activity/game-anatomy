@@ -32,7 +32,7 @@ fn inspect(
     let selected = platform.or_else(|| hinted_platform(input));
 
     if selected == Some(Platform::Arcade) {
-        return arcade::hash_arcade(input);
+        return arcade::hash_arcade(input, include_metadata);
     }
 
     let (mut file, metadata) = open(input)?;
