@@ -3,6 +3,7 @@
 //! same literal known hashes without needing a network connection or C compiler.
 
 mod arcade;
+mod atari2600;
 mod game_boy;
 mod gamecube;
 mod img;
