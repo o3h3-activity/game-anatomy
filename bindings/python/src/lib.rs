@@ -52,7 +52,8 @@ fn generate_hash(py: Python<'_>, path: PathBuf, platform: Option<&str>) -> PyRes
 /// selected platform provides it, and `file_md5` (lowercase MD5 of every file
 /// byte) only for a directly named, regular SNES ROM or headered NES ROM of at
 /// most 16 MiB.
-/// Absent keys are omitted, never `None`. Path and platform selection semantics
+/// `serial` is the embedded game identifier or `None` when unavailable.
+/// Missing checksum keys are omitted. Path and platform selection semantics
 /// match `generate_hash`.
 #[pyfunction]
 #[pyo3(signature = (path, *, platform=None))]

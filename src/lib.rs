@@ -26,7 +26,8 @@
 //! file byte, header included) only for a directly named, regular cartridge ROM
 //! file of at most 16 MiB: any SNES ROM, or an iNES / NES 2.0 headered NES ROM
 //! larger than its 16-byte header.
-//! Absent keys are omitted, never `None`.
+//! `serial` is `None` when no identifier is available. Unavailable checksum
+//! keys are omitted.
 //!
 //! # Platform selection
 //!
@@ -80,10 +81,10 @@ pub use platform::{GameInfo, Platform};
 
 /// Hash game content and return its platform, optional serial, and cartridge checksums.
 ///
-/// PlayStation serials come from the resolved boot executable; PSP serials come
-/// from `DISC_ID` in PARAM.SFO. Missing serial metadata leaves [`GameInfo::serial`]
-/// as `None` without preventing identity hashing. Cartridge CRC32 metadata covers
-/// every byte of the resolved ROM file and is present only where supported.
+/// [`GameInfo::serial`] comes from the selected game's boot data, header or title
+/// metadata. An absent or unreadable serial does not prevent identity hashing.
+/// Cartridge CRC32 metadata covers every byte of the resolved ROM file and is
+/// present only where supported.
 /// [`GameInfo::file_md5`] is present only for eligible standalone SNES and headered NES ROMs.
 ///
 /// # Errors

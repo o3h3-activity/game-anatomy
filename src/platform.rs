@@ -108,8 +108,16 @@ pub struct GameInfo {
     /// The detected or explicitly selected platform; `None` for IMG fallback.
     pub platform: Option<Platform>,
 
-    /// Raw boot filename (PlayStation, PlayStation 2) or PSP `DISC_ID` text,
-    /// without normalization. `None` for all other platforms and IMG.
+    /// Embedded game identifier, not a unique identifier for a physical copy.
+    /// PS1/PS2 return the boot filename; PSP returns `DISC_ID`. Nintendo
+    /// cartridges and disks return game codes, GameCube/Wii discs return ID6,
+    /// and Wii WADs return the full 16-digit lowercase hexadecimal title ID.
+    /// Sega returns the product number (including the Mega Drive revision);
+    /// Neo Geo `.neo` carts return the hexadecimal NGH number.
+    ///
+    /// `None` if no usable field is present, including ordinary NES cartridges,
+    /// older Game Boy and SNES headers without a game code, arcade set names,
+    /// Atari 2600, and automatic IMG fallback.
     pub serial: Option<String>,
 
     /// Lowercase, 32-character MD5 of the selected identity content.
