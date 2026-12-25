@@ -125,7 +125,7 @@ int main(int argc, char** argv)
     }
 
     if (argc != 3) {
-        fprintf(stderr, "usage: %s [--benchmark] <console-id: 0=auto|1|2|3|4|5|6|7|11|12|15|16|18|19|21|25|27|41> <image> [iterations]\n", argv[0]);
+        fprintf(stderr, "usage: %s [--benchmark] <console-id: 0=auto|1|2|3|4|5|6|7|11|12|15|16|18|19|21|25|27|39|41> <image> [iterations]\n", argv[0]);
         return 2;
     }
 

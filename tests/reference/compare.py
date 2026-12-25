@@ -75,54 +75,75 @@ def build_reference():
     return binary
 
 
-def compare_nes(directory, reference, cli):
-    images = sorted(
-        path for path in directory.rglob("*")
-        if path.is_file() and path.suffix.lower() in (".nes", ".fds")
-    )
-
-    if not images:
-        raise SystemExit(f"No NES ROMs found in {directory}")
+def saturn_images(images):
+    """Exclude audio/later-track BINs, including when a CUE uses multiple FILEs."""
+    excluded = set()
+    for cue in images:
+        if cue.suffix.lower() != ".cue":
+            continue
+        media = None
+        for line in cue.read_text(encoding="utf-8-sig", errors="surrogateescape").splitlines():
+            fields = line.split(None, 1)
+            if len(fields) != 2:
+                continue
+            command, value = fields
+            if command.upper() == "FILE":
+                filename = value[1:].partition('"')[0] if value.startswith('"') else value.split()[0]
+                media = (cue.parent / filename).resolve()
+            elif command.upper() == "TRACK" and media is not None:
+                # Only the first track in each file determines what a loose BIN starts with.
+                track = value.split()
+                if len(track) >= 2 and (track[0].lstrip("0") != "1" or track[1].upper() == "AUDIO"):
+                    excluded.add(media)
+                media = None
 
     for image in images:
-        expected = subprocess.check_output([str(reference), "7", str(image)], text=True).strip()
+        if image.suffix.lower() == ".bin":
+            if image.resolve() in excluded:
+                continue
+            # Loose audio tracks have no CUE to identify them. Only probe the
+            # possible sector-zero signature positions, never hash the audio.
+            with image.open("rb") as stream:
+                prefix = stream.read(40)
+            if not any(prefix.startswith(b"SEGA SEGASATURN ", offset) for offset in (0, 8, 16, 24)):
+                continue
+        yield image
 
-        for label, command in (
-            ("rcheevos auto", [str(reference), "0", str(image)]),
-            ("Rust auto", [str(cli), "--", str(image)]),
-            ("Rust explicit", [str(cli), "--platform", "nes", "--", str(image)]),
+
+def compare_images(directory, reference, cli, name, selector, console_id, extensions):
+    images = sorted(
+        path for path in directory.rglob("*")
+        if path.is_file() and path.suffix.lower() in extensions
+    )
+    if selector == "saturn":
+        images = list(saturn_images(images))
+
+    if not images:
+        raise SystemExit(f"No {name} images found in {directory}")
+
+    for image in images:
+        expected = subprocess.check_output([str(reference), console_id, str(image)], text=True).strip()
+
+        iterator_hash = expected
+        if selector == "saturn" and image.suffix.lower() == ".bin" and image.stat().st_size <= 32 * 1024 * 1024:
+            # Small BINs take the C iterator's generic path. Both Rust modes
+            # still have to match the explicit console-39 reference above.
+            with image.open("rb") as stream:
+                iterator_hash = hashlib.file_digest(stream, "md5").hexdigest()
+
+        for label, command, digest in (
+            ("rcheevos auto", [str(reference), "0", str(image)], iterator_hash),
+            ("Rust auto", [str(cli), "--", str(image)], expected),
+            ("Rust explicit", [str(cli), "--platform", selector, "--", str(image)], expected),
         ):
             actual = subprocess.check_output(command, text=True).strip()
 
-            if actual != expected:
-                raise SystemExit(f"{image}: {label}: {actual} != rcheevos NES: {expected}")
+            if actual != digest:
+                raise SystemExit(f"{image}: {label}: {actual} != expected: {digest}")
+        if selector == "saturn":
+            print(f"{image.relative_to(directory)}: {expected}", flush=True)
 
-    print(f"NES: {len(images)}/{len(images)} local ROMs match (auto and explicit)", flush=True)
-
-
-def compare_nds(directory, reference, cli):
-    images = sorted(
-        path for path in directory.rglob("*")
-        if path.is_file() and path.suffix.lower() == ".nds"
-    )
-
-    if not images:
-        raise SystemExit(f"No Nintendo DS ROMs found in {directory}")
-
-    for image in images:
-        expected = subprocess.check_output([str(reference), "18", str(image)], text=True).strip()
-
-        for label, command in (
-            ("rcheevos auto", [str(reference), "0", str(image)]),
-            ("Rust auto", [str(cli), "--", str(image)]),
-            ("Rust explicit", [str(cli), "--platform", "nds", "--", str(image)]),
-        ):
-            actual = subprocess.check_output(command, text=True).strip()
-
-            if actual != expected:
-                raise SystemExit(f"{image}: {label}: {actual} != rcheevos Nintendo DS: {expected}")
-
-    print(f"Nintendo DS: {len(images)}/{len(images)} local ROMs match (auto and explicit)", flush=True)
+    print(f"{name}: {len(images)}/{len(images)} local images match (auto and explicit)", flush=True)
 
 
 def compare_raw_cartridges(directory, reference, cli, name, selector, console_id, extension):
@@ -191,8 +212,16 @@ def compare_img(directory, reference, cli):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--filter", default="compatibility::", help="Cargo test name filter")
-    parser.add_argument("--nes-dir", type=Path, help="Also compare every .nes/.fds ROM in this directory")
-    parser.add_argument("--nds-dir", type=Path, help="Also compare every .nds ROM in this directory")
+    platforms = {
+        "nes": ("NES", "7", (".nes", ".fds")),
+        "nds": ("Nintendo DS", "18", (".nds",)),
+        "saturn": ("Sega Saturn", "39", (".cue", ".iso", ".bin")),
+    }
+    for selector, (name, _, extensions) in platforms.items():
+        parser.add_argument(
+            f"--{selector}-dir", type=Path,
+            help=f"Also compare every {'/'.join(extensions)} image in the {name} directory",
+        )
     parser.add_argument("--img-dir", type=Path, help="Also compare every .img file using the automatic fallback")
     raw_cartridges = {
         "atari2600": ("Atari 2600", "25", ".a26"),
@@ -221,17 +250,17 @@ def main():
         env={**os.environ, "RCHEEVOS_REFERENCE": str(binary)},
     )
 
+    image_dirs = {selector: getattr(args, f"{selector}_dir") for selector in platforms}
     raw_dirs = {selector: getattr(args, f"{selector}_dir") for selector in raw_cartridges}
-    if not (args.nes_dir or args.nds_dir or args.img_dir or any(raw_dirs.values())):
+    if not (any(image_dirs.values()) or args.img_dir or any(raw_dirs.values())):
         return
 
     cli = build_cli()
 
-    if args.nes_dir is not None:
-        compare_nes(args.nes_dir.resolve(), binary, cli)
-
-    if args.nds_dir is not None:
-        compare_nds(args.nds_dir.resolve(), binary, cli)
+    for selector, directory in image_dirs.items():
+        if directory is not None:
+            name, console_id, extensions = platforms[selector]
+            compare_images(directory.resolve(), binary, cli, name, selector, console_id, extensions)
 
     if args.img_dir is not None:
         compare_img(args.img_dir.resolve(), binary, cli)
