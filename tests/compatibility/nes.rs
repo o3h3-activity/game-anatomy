@@ -90,6 +90,33 @@ fn nes_headers_do_not_change_the_payload_hash() {
 }
 
 #[test]
+fn fds_code_belongs_to_the_disk_info_block_not_an_ines_cartridge() {
+    let mut side = [0; 56];
+    side[..20].copy_from_slice(b"\x01*NINTENDO-HVC*\x01ZEL ");
+
+    let mut wrapped = header(b"FDS\x1a").to_vec();
+    wrapped.extend_from_slice(&side);
+
+    let raw = write_bytes("fds", &side);
+    let headered = write_bytes("bin", &wrapped);
+    let hash = generate_hash(raw.path()).unwrap();
+
+    for path in [raw.path(), headered.path()] {
+        let info = game_info(path).unwrap();
+
+        assert_eq!(info.serial.as_deref(), Some("ZEL"));
+        assert_eq!(info.identity_md5, hash);
+        assert_eq!(info.file_md5, None);
+    }
+
+    headered.overwrite(0, b"NES\x1a");
+    assert_eq!(nes_info(headered.path()).serial, None);
+
+    raw.overwrite(1, b"?");
+    assert_eq!(nes_info(raw.path()).serial, None);
+}
+
+#[test]
 fn nes_hash_includes_trainers_and_trailing_data() {
     let mut bytes = header(b"NES\x1a").to_vec();
     bytes[4] = 1;

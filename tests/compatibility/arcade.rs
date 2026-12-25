@@ -268,6 +268,29 @@ fn neo_carts_ignore_the_header_and_require_at_least_one_payload_byte() {
 }
 
 #[test]
+fn neo_ngh_uses_the_container_or_recognized_program_header_not_the_filename() {
+    let mut image = vec![0; 4096 + 0x200];
+    image[..4].copy_from_slice(b"NEO\x01");
+    image[4..8].copy_from_slice(&0x200_u32.to_le_bytes());
+
+    // Word-swapped "NEO-GEO" signature and NGH 005 in the program ROM.
+    image[4096 + 0x100..4096 + 0x10a].copy_from_slice(b"EN-OEG\0O\x05\0");
+
+    let cart = write_bytes("neo", &image);
+    let info = game_info(cart.path()).unwrap();
+
+    assert_eq!(info.serial.as_deref(), Some("005"));
+
+    cart.overwrite(0x28, &0x253_u32.to_le_bytes());
+    let tagged = game_info_with_platform(cart.path(), Platform::Arcade).unwrap();
+
+    assert_eq!(tagged.serial.as_deref(), Some("253"));
+    assert_eq!(tagged.identity_md5, info.identity_md5);
+    assert_eq!(tagged.file_crc32, None);
+    assert_eq!(tagged.file_md5, None);
+}
+
+#[test]
 fn neo_payload_cap_starts_after_the_header() {
     let cart = write_bytes("neo", b"NEO\x01");
     // Final included byte is nonzero, as are the first 17 excluded bytes.

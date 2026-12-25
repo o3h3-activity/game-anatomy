@@ -162,6 +162,31 @@ fn sega_header_fields_are_identity_bytes() {
 }
 
 #[test]
+fn product_code_decodes_decimal_digits_and_the_prefix_but_not_the_revision() {
+    for (platform, extension) in SYSTEMS {
+        for size in [8192, 16384, 32768] {
+            let mut rom = sega_rom(size, 0x4c);
+
+            for (encoded, serial) in [
+                ([0x26, 0x70, 0x01], Some("7026")),
+                ([0x26, 0x70, 0x2f], Some("27026")),
+                ([0x26, 0x70, 0xa0], Some("107026")),
+                ([0x2f, 0x70, 0x10], None),
+            ] {
+                rom[size - 4..size - 1].copy_from_slice(&encoded);
+                let file = write_bytes(extension, &rom);
+
+                let mut expected = raw_info(platform, &rom);
+                expected.serial = serial.map(str::to_owned);
+
+                check_auto(file.path(), &expected);
+                check_explicit(file.path(), &expected);
+            }
+        }
+    }
+}
+
+#[test]
 fn bank_order_and_duplicate_banks_affect_identity() {
     for layout in ["A", "AA", "AB", "BA", "ABAB", "AABB", "ABCD", "DCBA"] {
         let image: Vec<_> = layout

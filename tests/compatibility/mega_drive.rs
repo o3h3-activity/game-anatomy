@@ -32,6 +32,33 @@ fn rom_hints_and_explicit_playlists_hash_unmodified_bytes() {
 }
 
 #[test]
+fn raw_and_interleaved_roms_share_a_serial_but_hash_the_original_bytes() {
+    let mut raw = vec![0; 0x4000];
+    raw[0x100..0x110].copy_from_slice(b"SEGA MEGA DRIVE ");
+    raw[0x180..0x18e].copy_from_slice(b"GM 00001051-00");
+
+    let mut smd = vec![0; 512 + raw.len()];
+    smd[8..11].copy_from_slice(&[0xaa, 0xbb, 6]);
+
+    for (index, &[even, odd]) in raw.as_chunks::<2>().0.iter().enumerate() {
+        smd[512 + index] = odd;
+        smd[512 + 8192 + index] = even;
+    }
+
+    for (extension, bytes) in [("bin", &raw), ("md", &raw), ("smd", &smd)] {
+        let file = write_bytes(extension, bytes);
+        let info = game_info(file.path()).unwrap();
+
+        assert_eq!(info.serial.as_deref(), Some("GM 00001051-00"));
+        assert_eq!(info.identity_md5, file_md5(file.path()));
+        assert_eq!(
+            info.file_crc32,
+            Some(crate::common::file_crc32(file.path()))
+        );
+    }
+}
+
+#[test]
 fn cartridge_system_names_identify_bin_roms_but_not_other_sega_platforms() {
     let mut bytes = [0; 512];
 

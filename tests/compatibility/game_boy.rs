@@ -12,6 +12,57 @@ const HANDHELDS: [(Platform, &str); 3] = [
 ];
 
 #[test]
+fn gba_game_code_excludes_the_title_and_maker() {
+    let mut rom = [0; 0xc0];
+    rom[0xa0..0xac].copy_from_slice(b"POKEMON EMER");
+    rom[0xb0..0xb2].copy_from_slice(b"01");
+
+    for (code, expected) in [
+        (b"BPEE", Some("BPEE")),
+        (b"A2DJ", Some("A2DJ")),
+        (b"A\0DJ", None),
+        (b"0000", None),
+        (b"AB\xffC", None),
+    ] {
+        rom[0xac..0xb0].copy_from_slice(code);
+
+        let file = write_bytes("gba", &rom);
+        let info = game_info(file.path()).unwrap();
+
+        assert_eq!(info.serial.as_deref(), expected);
+        assert_eq!(info.identity_md5, generate_hash(file.path()).unwrap());
+    }
+}
+
+#[test]
+fn game_boy_codes_do_not_mistake_an_old_title_for_a_serial() {
+    for (ext, cgb_flag) in [("gb", 0), ("gbc", 0x80), ("gbc", 0xc0)] {
+        let mut rom = [0; 0x150];
+        rom[0x134..0x13b].copy_from_slice(b"POKEMON");
+        rom[0x13f..0x143].copy_from_slice(b"APCJ");
+        rom[0x143] = cgb_flag;
+
+        let file = write_bytes(ext, &rom);
+        let read_serial = || game_info(file.path()).unwrap().serial;
+
+        assert_eq!(read_serial().as_deref(), Some("APCJ"));
+
+        file.overwrite(0x134, b"LONGTITLEANDFOX");
+        assert_eq!(read_serial(), None);
+
+        // A full eleven-character title leaves no room for a NUL separator.
+        file.overwrite(0x13f, b"AA2E");
+        file.overwrite(0x144, b"01");
+        file.overwrite(0x14b, &[0x33]);
+
+        assert_eq!(read_serial().as_deref(), Some("AA2E"));
+
+        file.overwrite(0x143, b"Z");
+        assert_eq!(read_serial(), None);
+    }
+}
+
+#[test]
 fn extension_selects_the_platform_without_stripping_header_bytes() {
     let expected = "86f4695276a2fc7938bf187d57415b69";
 

@@ -126,6 +126,35 @@ fn snes_known_hashes_cover_mapping_modes_and_copier_headers() {
 }
 
 #[test]
+fn expanded_codes_follow_the_mapping_and_copier_prefix() {
+    for (offset, mode) in [
+        (0x7fc0, 0x20),
+        (0xffc0, 0x31),
+        (0x407fc0, 0x32),
+        (0x40ffc0, 0x35),
+    ] {
+        let mut bytes = rom(offset, mode, offset + 64);
+        bytes[offset - 14..offset - 10].copy_from_slice(b"A3JE");
+
+        let legacy_rom = write_bytes("sfc", &bytes);
+        assert_eq!(game_info(legacy_rom.path()).unwrap().serial, None);
+
+        bytes[offset + 0x1a] = 0x33;
+        let mut copied = vec![0; 512];
+        copied.extend_from_slice(&bytes);
+
+        for (extension, data) in [("sfc", &bytes), ("bin", &copied)] {
+            let file = write_bytes(extension, data);
+            let info = game_info(file.path()).unwrap();
+
+            assert_eq!(info.serial.as_deref(), Some("A3JE"));
+            assert_eq!(info.identity_md5, generate_hash(file.path()).unwrap());
+            assert_eq!(info.file_md5, Some(file_md5(file.path())));
+        }
+    }
+}
+
+#[test]
 fn snes_file_crc32_includes_the_copier_header() {
     let rom_bytes = [0x55; 8192];
     let mut copied_bytes = vec![0x42; 512];
